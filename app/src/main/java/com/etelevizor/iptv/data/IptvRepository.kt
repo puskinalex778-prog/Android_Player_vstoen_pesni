@@ -484,6 +484,57 @@ class IptvRepository(
             epgDb.getSchedule(channel.epgLookupKeys(), fromMs, toMs)
         }
 
+    suspend fun searchEpgWithChannels(query: String): List<EpgSearchHit> = withContext(Dispatchers.IO) {
+        val q = query.trim()
+        if (q.length < 2) return@withContext emptyList()
+        val now = System.currentTimeMillis()
+        val fromMs = now - 2L * 24L * 3600_000L
+        val toMs = now + 2L * 24L * 3600_000L
+        val rawPrograms = epgDb.searchPrograms(q, fromMs, toMs, limit = 160)
+        if (rawPrograms.isEmpty()) return@withContext emptyList()
+
+        val channels = loadAllChannels().filter { it.contentType == ContentType.LIVE }
+        val byKey = HashMap<String, Channel>()
+        for (ch in channels) {
+            for (k in ch.epgLookupKeys()) {
+                byKey.putIfAbsent(k, ch)
+            }
+        }
+        val reverseAlias = epgDb.getAliasesReverseMap()
+
+        val hits = mutableListOf<EpgSearchHit>()
+        val seen = HashSet<String>()
+        for (prog in rawPrograms) {
+            var ch = byKey[prog.channelKey]
+            if (ch == null) {
+                val aliases = reverseAlias[prog.channelKey]
+                if (aliases != null) {
+                    for (a in aliases) {
+                        ch = byKey[a]
+                        if (ch != null) break
+                    }
+                }
+            }
+            if (ch != null) {
+                val dedup = "${ch.id}_${prog.startTimeMs}"
+                if (seen.add(dedup)) {
+                    hits.add(EpgSearchHit(ch, prog))
+                }
+            }
+        }
+
+        // Prioritize currently LIVE programs first, then upcoming, then archive
+        hits.sortedWith(
+            compareBy<EpgSearchHit> {
+                when {
+                    it.program.isLive(now) -> 0
+                    it.program.isFuture(now) -> 1
+                    else -> 2
+                }
+            }.thenBy { it.program.startTimeMs }
+        )
+    }
+
     suspend fun importLocalEpgFile(uri: Uri): Result<Int> = withContext(Dispatchers.IO) {
         try {
             val stream = context.contentResolver.openInputStream(uri)

@@ -81,6 +81,11 @@
             android:exported="false" />
 
         <activity
+            android:name=".ui.SearchActivity"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboard|keyboardHidden|navigation"
+            android:exported="false" />
+
+        <activity
             android:name=".ui.SettingsActivity"
             android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboard|keyboardHidden|navigation"
             android:exported="false" />

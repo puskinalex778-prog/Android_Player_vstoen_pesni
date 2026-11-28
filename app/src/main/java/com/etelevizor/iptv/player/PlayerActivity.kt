@@ -32,8 +32,10 @@ import com.etelevizor.iptv.ui.BaseActivity
 import com.etelevizor.iptv.ui.ChannelAdapter
 import com.etelevizor.iptv.ui.Dialogs
 import com.etelevizor.iptv.ui.EpgProgramAdapter
+import com.etelevizor.iptv.ui.GroupAdapter
 import com.etelevizor.iptv.ui.SettingsActivity
 import com.etelevizor.iptv.util.DeviceModeHelper
+import com.etelevizor.iptv.util.ThemeHelper
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
@@ -140,6 +142,16 @@ class PlayerActivity : BaseActivity(), DualPlayerListener {
     private var sleepEndMs: Long = 0L
 
     private var drawerChannelAdapter: ChannelAdapter? = null
+    private var drawerFolderAdapter: GroupAdapter? = null
+    private var allLibraryChannels: List<Channel> = emptyList()
+    private var drawerChannelsPool: List<Channel> = emptyList()
+    private var drawerActiveFolder: String = "Текущий список"
+    private var drawerFocusedChannel: Channel? = null
+
+    // Split-Screen Live + EPG mode (Photo 9)
+    private var isSplitEpgMode: Boolean = false
+    private var splitEpgArchiveTab: Boolean = false
+    private var cachedSplitPrograms: List<EpgProgram> = emptyList()
 
     private val hideOsdRunnable = Runnable { setOsdVisible(false) }
     private val hideGesturePillRunnable = Runnable { binding.tvGesturePill.visibility = View.GONE }
@@ -184,8 +196,12 @@ class PlayerActivity : BaseActivity(), DualPlayerListener {
 
         setupGestures()
         setupButtons()
+        applyOsdButtonSize()
         setupSeekBar()
         setupDrawers()
+        lifecycleScope.launch {
+            allLibraryChannels = app.repository.loadAllChannels().filter { it.contentType == ContentType.LIVE }
+        }
 
         // Initialize default sleep timer if configured
         if (prefs.defaultSleepTimerMinutes > 0) {
@@ -342,6 +358,16 @@ class PlayerActivity : BaseActivity(), DualPlayerListener {
         binding.btnPlayerBack.setOnClickListener { finish() }
         binding.btnActionChannels.setOnClickListener { openChannelsDrawer() }
         binding.btnActionEpg.setOnClickListener { openEpgDrawer() }
+        binding.btnActionSplitEpg.setOnClickListener { toggleSplitEpgMode() }
+        binding.btnSplitFullscreen.setOnClickListener { setSplitEpgMode(false) }
+        binding.btnSplitTabLive.setOnClickListener {
+            splitEpgArchiveTab = false
+            renderSplitEpgTab()
+        }
+        binding.btnSplitTabArchive.setOnClickListener {
+            splitEpgArchiveTab = true
+            renderSplitEpgTab()
+        }
         val step = prefs.seekStepSeconds
         binding.btnActionRewind.text = "⏪ -${step}с"
         binding.btnActionForward.text = "⏩ +${step}с"
@@ -419,6 +445,34 @@ class PlayerActivity : BaseActivity(), DualPlayerListener {
         }
     }
 
+    private fun applyOsdButtonSize() {
+        val d = resources.displayMetrics.density
+        val (minH, padH, padV, txtSp) = when (prefs.playerButtonSize) {
+            "normal" -> arrayOf(40f, 12f, 8f, 13f)
+            "xlarge" -> arrayOf(58f, 20f, 14f, 17f)
+            else -> arrayOf(50f, 16f, 11f, 15f) // large (default — crisp on TV!)
+        }
+        val row = binding.osdActionButtonsRow
+        val theme = prefs.appTheme
+        for (i in 0 until row.childCount) {
+            val child = row.getChildAt(i)
+            if (child is android.widget.TextView) {
+                child.minHeight = (minH * d).toInt()
+                child.setPadding((padH * d).toInt(), (padV * d).toInt(), (padH * d).toInt(), (padV * d).toInt())
+                child.textSize = txtSp
+                if (child.id != R.id.btnActionLiveNow) {
+                    child.background = ThemeHelper.createFocusTileDrawable(this, theme, cornerDp = 10f)
+                }
+            }
+        }
+        binding.osdBottomCard.setBackgroundColor(
+            ThemeHelper.blendColors(theme.surfaceColor, android.graphics.Color.BLACK, 0.25f)
+        )
+        binding.splitEpgPanel.setBackgroundColor(theme.surfaceColor)
+        binding.panelDrawerFolders.setBackgroundColor(theme.bgColor)
+        binding.panelDrawerPreviewEpg.setBackgroundColor(theme.surfaceColor)
+    }
+
     private fun setupSeekBar() {
         binding.seekBarPlayer.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
             override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
@@ -442,13 +496,29 @@ class PlayerActivity : BaseActivity(), DualPlayerListener {
 
     private fun setupDrawers() {
         binding.rvDrawerChannels.layoutManager = LinearLayoutManager(this)
+        binding.rvDrawerFolders.layoutManager = LinearLayoutManager(this)
+        binding.rvPreviewDrawerEpg.layoutManager = LinearLayoutManager(this)
+        binding.rvSplitEpg.layoutManager = LinearLayoutManager(this)
+        binding.rvDrawerEpg.layoutManager = LinearLayoutManager(this)
+
+        drawerFolderAdapter = GroupAdapter(
+            isChipMode = false,
+            onSelect = { group -> selectDrawerFolder(group) }
+        )
+        binding.rvDrawerFolders.adapter = drawerFolderAdapter
+
         drawerChannelAdapter = ChannelAdapter(
             prefs = prefs,
             repo = app.repository,
-            viewStyle = ViewStyle.COMPACT,
-            onClick = { _, pos ->
+            viewStyle = ViewStyle.LIST, // Shows current EPG program on EVERY channel right over live video (Photo 9)!
+            onClick = { ch, pos ->
                 closeDrawers()
-                switchToChannelWithPinCheck(pos)
+                if (drawerChannelsPool.isNotEmpty() && drawerChannelsPool !== channels) {
+                    channels = drawerChannelsPool
+                    sharedChannelList = channels
+                }
+                val targetIdx = channels.indexOfFirst { it.id == ch.id }.takeIf { it >= 0 } ?: pos
+                switchToChannelWithPinCheck(targetIdx)
             },
             onLongClick = { ch ->
                 val added = prefs.toggleFavorite(ch.id)
@@ -458,10 +528,15 @@ class PlayerActivity : BaseActivity(), DualPlayerListener {
                     Toast.LENGTH_SHORT
                 ).show()
                 drawerChannelAdapter?.notifyDataSetChanged()
+            },
+            onFocus = { ch ->
+                drawerFocusedChannel = ch
+                if (binding.panelDrawerPreviewEpg.visibility == View.VISIBLE) {
+                    loadPreviewDrawerEpgFor(ch)
+                }
             }
         )
         binding.rvDrawerChannels.adapter = drawerChannelAdapter
-        binding.rvDrawerEpg.layoutManager = LinearLayoutManager(this)
     }
 
     // ==================== CHANNEL & ARCHIVE PLAYBACK ====================
@@ -583,16 +658,23 @@ class PlayerActivity : BaseActivity(), DualPlayerListener {
     }
 
     private fun updateLiveEpgInfo(ch: Channel) {
+        val now = System.currentTimeMillis()
         val nowNext = app.repository.getNowNextCached(ch)
         val cur = nowNext.current
         if (cur != null) {
-            val range = "${DeviceModeHelper.formatTime(cur.startTimeMs)}–${DeviceModeHelper.formatTime(cur.endTimeMs)}"
-            binding.tvPlayerProgramNow.text = "$range  ${cur.title}"
+            binding.tvPlayerProgramNow.text = cur.title
+            binding.tvLiveStartTime.text = DeviceModeHelper.formatTime(cur.startTimeMs)
+            binding.tvLiveEndTime.text = DeviceModeHelper.formatTime(cur.endTimeMs)
+            binding.tvPlayerElapsedTime.text = DeviceModeHelper.formatDuration((now - cur.startTimeMs).coerceAtLeast(0L))
+            binding.liveProgressRow.visibility = if (prefs.showEpgProgress) View.VISIBLE else View.GONE
             binding.pbLiveEpg.visibility = if (prefs.showEpgProgress) View.VISIBLE else View.GONE
-            binding.pbLiveEpg.progress = cur.progressPercent()
+            binding.pbLiveEpg.progress = cur.progressPercent(now)
         } else {
             binding.tvPlayerProgramNow.text = ch.group
-            binding.pbLiveEpg.visibility = View.GONE
+            binding.tvLiveStartTime.text = ""
+            binding.tvLiveEndTime.text = ""
+            binding.tvPlayerElapsedTime.text = ""
+            binding.liveProgressRow.visibility = View.GONE
         }
 
         val nxt = nowNext.next
@@ -602,6 +684,7 @@ class PlayerActivity : BaseActivity(), DualPlayerListener {
         } else {
             binding.tvPlayerProgramNext.visibility = View.GONE
         }
+        if (isSplitEpgMode) refreshSplitEpgPanel()
     }
 
     private fun updateFavoriteButton(ch: Channel) {
@@ -609,12 +692,16 @@ class PlayerActivity : BaseActivity(), DualPlayerListener {
     }
 
     private fun updateClockAndProgress() {
-        binding.tvPlayerClock.text = DeviceModeHelper.formatTime(System.currentTimeMillis())
+        val now = System.currentTimeMillis()
+        binding.tvPlayerClock.text = DeviceModeHelper.formatTime(now)
 
         val ch = currentChannel()
         if (!isArchiveMode && ch.contentType == ContentType.LIVE) {
             val nowNext = app.repository.getNowNextCached(ch)
-            nowNext.current?.let { binding.pbLiveEpg.progress = it.progressPercent() }
+            nowNext.current?.let {
+                binding.pbLiveEpg.progress = it.progressPercent(now)
+                binding.tvPlayerElapsedTime.text = DeviceModeHelper.formatDuration((now - it.startTimeMs).coerceAtLeast(0L))
+            }
         } else if (!isSeeking && engine.isSeekable()) {
             val dur = engine.getDurationMs()
             val pos = engine.getCurrentPositionMs()
@@ -653,12 +740,102 @@ class PlayerActivity : BaseActivity(), DualPlayerListener {
         }
     }
 
-    // ==================== DRAWERS OVER VIDEO ====================
+    // ==================== SPLIT-SCREEN LIVE + EPG MODE (PHOTO 9) ====================
+    private fun toggleSplitEpgMode() = setSplitEpgMode(!isSplitEpgMode)
+
+    private fun setSplitEpgMode(enabled: Boolean) {
+        isSplitEpgMode = enabled
+        binding.splitEpgPanel.visibility = if (enabled) View.VISIBLE else View.GONE
+        if (enabled) {
+            closeDrawers()
+            refreshSplitEpgPanel()
+        }
+    }
+
+    private fun refreshSplitEpgPanel() {
+        val ch = currentChannel()
+        binding.tvSplitChannelTitle.text = "${ch.number}. ${ch.name}"
+        val now = System.currentTimeMillis()
+        val pastDays = app.repository.effectiveArchiveDays(ch).coerceAtLeast(1)
+        lifecycleScope.launch {
+            cachedSplitPrograms = app.repository.getScheduleForChannel(
+                ch,
+                now - pastDays * 24L * 3600_000L,
+                now + 24L * 3600_000L
+            )
+            renderSplitEpgTab()
+        }
+    }
+
+    private fun renderSplitEpgTab() {
+        val ch = currentChannel()
+        val now = System.currentTimeMillis()
+        val hasArchive = app.repository.channelHasArchive(ch)
+        binding.btnSplitTabLive.isSelected = !splitEpgArchiveTab
+        binding.btnSplitTabArchive.isSelected = splitEpgArchiveTab
+
+        val filtered = if (splitEpgArchiveTab) {
+            cachedSplitPrograms.filter { it.isPast(now) || it.isLive(now) }.reversed()
+        } else {
+            cachedSplitPrograms.filter { it.isLive(now) || it.isFuture(now) }
+        }
+        binding.tvSplitEpgEmpty.visibility = if (filtered.isEmpty()) View.VISIBLE else View.GONE
+        val adapter = EpgProgramAdapter(hasArchive = hasArchive) { prog ->
+            playProgramOnChannel(ch, prog, splitEpgArchiveTab)
+        }
+        binding.rvSplitEpg.adapter = adapter
+        adapter.submitList(filtered)
+    }
+
+    private fun playProgramOnChannel(ch: Channel, prog: EpgProgram, fromArchiveTab: Boolean) {
+        val t = System.currentTimeMillis()
+        val hasArchive = app.repository.channelHasArchive(ch)
+        when {
+            prog.isLive(t) && !fromArchiveTab -> {
+                closeDrawers()
+                val idx = channels.indexOfFirst { it.id == ch.id }
+                if (idx >= 0) {
+                    playChannelAt(idx, null)
+                } else {
+                    channels = listOf(ch) + channels
+                    sharedChannelList = channels
+                    playChannelAt(0, null)
+                }
+            }
+            (prog.isPast(t) || (prog.isLive(t) && fromArchiveTab)) && hasArchive -> {
+                val pl = app.repository.getPlaylistById(ch.playlistId)
+                val url = CatchupUrlBuilder.buildCatchupUrl(ch, prog, pl, prefs.globalCatchupType)
+                timeshiftAnchorEpochSec = prog.startTimeMs / 1000L
+                closeDrawers()
+                val idx = channels.indexOfFirst { it.id == ch.id }
+                if (idx >= 0) currentIndex = idx
+                playArchiveStream(ch, url, prog.title)
+            }
+            prog.isPast(t) -> {
+                Toast.makeText(
+                    this,
+                    "Архив не настроен на канале (включите в Настройки → EPG → Тип архива)",
+                    Toast.LENGTH_LONG
+                ).show()
+            }
+            else -> {
+                Toast.makeText(
+                    this,
+                    "Начало в ${DeviceModeHelper.formatTime(prog.startTimeMs)}",
+                    Toast.LENGTH_SHORT
+                ).show()
+            }
+        }
+    }
+
+    // ==================== 3-PANE LIVE CHANNEL / FOLDER / EPG DRAWER (PHOTO 2 & 9) ====================
     private fun isAnyDrawerOpen(): Boolean =
         binding.drawerChannels.visibility == View.VISIBLE || binding.drawerEpg.visibility == View.VISIBLE
 
     private fun closeDrawers() {
         binding.drawerChannels.visibility = View.GONE
+        binding.panelDrawerFolders.visibility = View.GONE
+        binding.panelDrawerPreviewEpg.visibility = View.GONE
         binding.drawerEpg.visibility = View.GONE
     }
 
@@ -666,12 +843,92 @@ class PlayerActivity : BaseActivity(), DualPlayerListener {
         closeDrawers()
         setOsdVisible(false)
         binding.drawerChannels.visibility = View.VISIBLE
-        binding.tvDrawerChannelsTitle.text = "Каналы (${channels.size})"
-        drawerChannelAdapter?.submitList(channels, currentChannel().id)
+        binding.panelDrawerFolders.visibility = View.GONE
+        binding.panelDrawerPreviewEpg.visibility = View.GONE
+
+        drawerChannelsPool = channels
+        drawerActiveFolder = currentChannel().group.ifBlank { "Каналы" }
+        drawerFocusedChannel = currentChannel()
+        populateDrawerFolders()
+
+        binding.tvDrawerChannelsTitle.text = "$drawerActiveFolder (${drawerChannelsPool.size})"
+        drawerChannelAdapter?.submitList(drawerChannelsPool, currentChannel().id)
         binding.rvDrawerChannels.scrollToPosition(currentIndex)
         binding.rvDrawerChannels.post {
             binding.rvDrawerChannels.findViewHolderForAdapterPosition(currentIndex)?.itemView?.requestFocus()
                 ?: binding.rvDrawerChannels.requestFocus()
+        }
+    }
+
+    private fun populateDrawerFolders() {
+        val pool = allLibraryChannels.ifEmpty { channels }
+        val favCount = pool.count { prefs.isFavorite(it.id) }
+        val groups = LinkedHashMap<String, Int>()
+        for (ch in pool) {
+            groups[ch.group] = (groups[ch.group] ?: 0) + 1
+        }
+        val entries = mutableListOf<GroupEntry>()
+        entries.add(GroupEntry("Все каналы", pool.size))
+        if (favCount > 0) entries.add(GroupEntry("★ Избранное", favCount))
+        groups.forEach { (name, cnt) ->
+            entries.add(GroupEntry(name, cnt, isLocked = app.repository.isGroupLocked(name)))
+        }
+        drawerFolderAdapter?.submitList(entries, drawerActiveFolder)
+    }
+
+    private fun selectDrawerFolder(group: GroupEntry) {
+        val pool = allLibraryChannels.ifEmpty { channels }
+        drawerActiveFolder = group.name
+        drawerChannelsPool = when (group.name) {
+            "Все каналы" -> pool
+            "★ Избранное" -> pool.filter { prefs.isFavorite(it.id) }
+            else -> pool.filter { it.group == group.name }
+        }
+        binding.tvDrawerChannelsTitle.text = "${group.name} (${drawerChannelsPool.size})"
+        drawerChannelAdapter?.submitList(drawerChannelsPool, currentChannel().id)
+        drawerFolderAdapter?.submitList(
+            buildDrawerFolderEntries(pool),
+            drawerActiveFolder
+        )
+        binding.panelDrawerPreviewEpg.visibility = View.GONE
+        binding.rvDrawerChannels.scrollToPosition(0)
+        binding.rvDrawerChannels.post {
+            binding.rvDrawerChannels.findViewHolderForAdapterPosition(0)?.itemView?.requestFocus()
+                ?: binding.rvDrawerChannels.requestFocus()
+        }
+    }
+
+    private fun buildDrawerFolderEntries(pool: List<Channel>): List<GroupEntry> {
+        val favCount = pool.count { prefs.isFavorite(it.id) }
+        val groups = LinkedHashMap<String, Int>()
+        for (ch in pool) groups[ch.group] = (groups[ch.group] ?: 0) + 1
+        val entries = mutableListOf<GroupEntry>()
+        entries.add(GroupEntry("Все каналы", pool.size))
+        if (favCount > 0) entries.add(GroupEntry("★ Избранное", favCount))
+        groups.forEach { (name, cnt) -> entries.add(GroupEntry(name, cnt, isLocked = app.repository.isGroupLocked(name))) }
+        return entries
+    }
+
+    private fun loadPreviewDrawerEpgFor(ch: Channel) {
+        binding.tvPreviewDrawerEpgTitle.text = "EPG: ${ch.name}"
+        val now = System.currentTimeMillis()
+        val pastDays = app.repository.effectiveArchiveDays(ch).coerceAtLeast(1)
+        lifecycleScope.launch {
+            val programs = app.repository.getScheduleForChannel(
+                ch,
+                now - pastDays * 24L * 3600_000L,
+                now + 24L * 3600_000L
+            )
+            binding.tvPreviewDrawerEpgEmpty.visibility = if (programs.isEmpty()) View.VISIBLE else View.GONE
+            val adapter = EpgProgramAdapter(hasArchive = app.repository.channelHasArchive(ch)) { prog ->
+                playProgramOnChannel(ch, prog, prog.isPast(System.currentTimeMillis()))
+            }
+            binding.rvPreviewDrawerEpg.adapter = adapter
+            adapter.submitList(programs)
+            val liveIdx = programs.indexOfFirst { it.isLive(now) }.coerceAtLeast(0)
+            if (programs.isNotEmpty()) {
+                binding.rvPreviewDrawerEpg.scrollToPosition(liveIdx)
+            }
         }
     }
 
@@ -830,11 +1087,61 @@ class PlayerActivity : BaseActivity(), DualPlayerListener {
 
     // ==================== REMOTE CONTROL KEY HANDLING ====================
     override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean {
-        // When a drawer is open, let Android's native D-Pad navigate the RecyclerView inside the drawer!
+        // PHOTO 2 REMOTE NAVIGATION INSIDE 3-PANE DRAWER:
+        // Left from channels -> Folders; Right from channels -> Highlighted channel's EPG!
         if (isAnyDrawerOpen()) {
             if (keyCode == KeyEvent.KEYCODE_BACK || keyCode == KeyEvent.KEYCODE_ESCAPE) {
+                if (binding.panelDrawerPreviewEpg.visibility == View.VISIBLE) {
+                    binding.panelDrawerPreviewEpg.visibility = View.GONE
+                    binding.rvDrawerChannels.requestFocus()
+                    return true
+                }
+                if (binding.panelDrawerFolders.visibility == View.VISIBLE && binding.rvDrawerFolders.hasFocus()) {
+                    binding.panelDrawerFolders.visibility = View.GONE
+                    binding.rvDrawerChannels.requestFocus()
+                    return true
+                }
                 closeDrawers()
                 return true
+            }
+
+            if (binding.drawerChannels.visibility == View.VISIBLE) {
+                val focusInChannels = binding.rvDrawerChannels.hasFocus()
+                val focusInFolders = binding.rvDrawerFolders.hasFocus()
+                val focusInPreviewEpg = binding.rvPreviewDrawerEpg.hasFocus()
+
+                if (keyCode == KeyEvent.KEYCODE_DPAD_LEFT) {
+                    if (focusInPreviewEpg) {
+                        binding.panelDrawerPreviewEpg.visibility = View.GONE
+                        binding.rvDrawerChannels.requestFocus()
+                        return true
+                    }
+                    if (focusInChannels) {
+                        binding.panelDrawerPreviewEpg.visibility = View.GONE
+                        binding.panelDrawerFolders.visibility = View.VISIBLE
+                        populateDrawerFolders()
+                        binding.rvDrawerFolders.post {
+                            binding.rvDrawerFolders.findViewHolderForAdapterPosition(0)?.itemView?.requestFocus()
+                                ?: binding.rvDrawerFolders.requestFocus()
+                        }
+                        return true
+                    }
+                } else if (keyCode == KeyEvent.KEYCODE_DPAD_RIGHT) {
+                    if (focusInFolders) {
+                        binding.rvDrawerChannels.requestFocus()
+                        return true
+                    }
+                    if (focusInChannels) {
+                        val targetCh = drawerFocusedChannel ?: currentChannel()
+                        binding.panelDrawerFolders.visibility = View.GONE
+                        binding.panelDrawerPreviewEpg.visibility = View.VISIBLE
+                        loadPreviewDrawerEpgFor(targetCh)
+                        binding.rvPreviewDrawerEpg.post {
+                            binding.rvPreviewDrawerEpg.requestFocus()
+                        }
+                        return true
+                    }
+                }
             }
             return super.onKeyDown(keyCode, event)
         }

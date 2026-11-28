@@ -53,6 +53,8 @@ class SettingsActivity : BaseActivity() {
     )
 
     private var activeCategory = 0
+    private var isUpdatingPlaylists = false
+    private var isUpdatingEpg = false
     private lateinit var rowAdapter: SettingRowAdapter
     private var catAdapter: SettingCategoryAdapter? = null
 
@@ -98,7 +100,7 @@ class SettingsActivity : BaseActivity() {
 
         binding.btnSettingsBack.setOnClickListener { finish() }
 
-        rowAdapter = SettingRowAdapter()
+        rowAdapter = SettingRowAdapter(prefs)
         binding.rvSettingsItems.layoutManager = LinearLayoutManager(this)
         binding.rvSettingsItems.adapter = rowAdapter
 
@@ -172,10 +174,104 @@ class SettingsActivity : BaseActivity() {
         rowAdapter.submitList(rows)
     }
 
-    // ==================== 0. DEVICE MODE & INTERFACE ====================
+    // ==================== 0. DEVICE MODE, QUICK REFRESH & INTERFACE ====================
     private fun buildInterfaceSettings(): List<SettingRow> {
         val detected = DeviceModeHelper.detectedHardwareLabel(this)
+        val epgCount = app.epgDb.getProgramCount()
         return listOf(
+            // Photo 5: Quick manual refresh right at the top of Settings!
+            SettingRow(
+                id = "quick_refresh_playlist",
+                title = "↻ Обновить плейлист вручную",
+                subtitle = if (isUpdatingPlaylists) "Пожалуйста, подождите..." else "Обновить каналы всех активных плейлистов (${prefs.getPlaylists().count { it.enabled }})"
+            ) {
+                if (isUpdatingPlaylists) return@SettingRow
+                isUpdatingPlaylists = true
+                renderCategory(activeCategory)
+                lifecycleScope.launch {
+                    val (ok, fail) = app.repository.refreshAllEnabledPlaylists()
+                    isUpdatingPlaylists = false
+                    Toast.makeText(this@SettingsActivity, "Плейлисты обновлены: $ok (ошибок: $fail)", Toast.LENGTH_SHORT).show()
+                    renderCategory(activeCategory)
+                }
+            },
+            SettingRow(
+                id = "quick_refresh_epg",
+                title = "↻ Обновить программу передач (EPG) вручную",
+                subtitle = if (isUpdatingEpg) "Пожалуйста, подождите..." else "В базе сейчас: $epgCount передач"
+            ) {
+                if (isUpdatingEpg) return@SettingRow
+                isUpdatingEpg = true
+                renderCategory(activeCategory)
+                lifecycleScope.launch {
+                    val res = app.repository.refreshAllEpg()
+                    isUpdatingEpg = false
+                    res.onSuccess { n ->
+                        Toast.makeText(this@SettingsActivity, "Программа передач обновлена: $n передач", Toast.LENGTH_LONG).show()
+                    }.onFailure { err ->
+                        Toast.makeText(this@SettingsActivity, "Ошибка EPG: ${err.localizedMessage}", Toast.LENGTH_LONG).show()
+                    }
+                    renderCategory(activeCategory)
+                }
+            },
+            // Photo 4: All 10 rich color schemes (ALL FREE!)
+            SettingRow(
+                id = "theme",
+                title = "🎨 Цветовая тема (10 схем — все бесплатно)",
+                subtitle = "Тёмно-синий + Янтарный, Бирюзовый, Синий, Индиго + Лаймовый, Сиреневый, Пурпурный, Лавандовый...",
+                valueText = prefs.appTheme.label
+            ) {
+                val items = AppTheme.entries
+                showSingleChoice("Цветовая тема", items.map { it.label }, items.indexOf(prefs.appTheme)) {
+                    prefs.appTheme = items[it]
+                    applyTheme()
+                    renderCategory(activeCategory)
+                }
+            },
+            // Photo 8: Home screen style (Tiles vs Classic Columns)
+            SettingRow(
+                id = "home_style",
+                title = "Стиль главного меню (папки)",
+                subtitle = "Плитки папок на весь экран или 4-колоночный вид с превью",
+                valueText = prefs.homeLayoutStyle.label
+            ) {
+                val items = HomeLayoutStyle.entries
+                showSingleChoice("Стиль главного меню", items.map { it.label }, items.indexOf(prefs.homeLayoutStyle)) {
+                    prefs.homeLayoutStyle = items[it]
+                    renderCategory(activeCategory)
+                }
+            },
+            // Photo 7: Channel display style
+            SettingRow(
+                id = "view_style",
+                title = "Отображение каналов (Плитки / Список / Сетка)",
+                subtitle = "Можно также переключать кнопкой ⊞ в верхней панели",
+                valueText = prefs.viewStyle.label
+            ) {
+                val items = ViewStyle.entries
+                showSingleChoice("Отображение каналов", items.map { it.label }, items.indexOf(prefs.viewStyle)) {
+                    prefs.viewStyle = items[it]
+                    renderCategory(activeCategory)
+                }
+            },
+            // Photo 1: Player button size
+            SettingRow(
+                id = "player_btn_size",
+                title = "Размер кнопок в плеере",
+                subtitle = "Увеличивает нижние кнопки управления во время просмотра",
+                valueText = when (prefs.playerButtonSize) {
+                    "normal" -> "Обычный"
+                    "xlarge" -> "Очень крупный (ТВ)"
+                    else -> "Крупный (Рекомендуется)"
+                }
+            ) {
+                val keys = listOf("normal", "large", "xlarge")
+                val labels = listOf("Обычный", "Крупный (Рекомендуется)", "Очень крупный (для ТВ)")
+                showSingleChoice("Размер кнопок в плеере", labels, keys.indexOf(prefs.playerButtonSize).coerceAtLeast(1)) {
+                    prefs.playerButtonSize = keys[it]
+                    renderCategory(activeCategory)
+                }
+            },
             SettingRow(
                 id = "device_mode",
                 title = "Режим устройства (ТВ / Телефон)",
@@ -193,41 +289,6 @@ class SettingsActivity : BaseActivity() {
                 subtitle = "Выбор ТВ/Телефон и быстрая настройка плейлиста"
             ) {
                 startActivity(Intent(this, SetupWizardActivity::class.java))
-            },
-            SettingRow(
-                id = "theme",
-                title = "Тема оформления",
-                subtitle = "Цветовая схема меню и списков",
-                valueText = prefs.appTheme.label
-            ) {
-                val items = AppTheme.entries
-                showSingleChoice("Тема оформления", items.map { it.label }, items.indexOf(prefs.appTheme)) {
-                    prefs.appTheme = items[it]
-                    applyTheme()
-                    renderCategory(activeCategory)
-                }
-            },
-            SettingRow(
-                id = "accent",
-                title = "Акцентный цвет",
-                valueText = prefs.accentColor.label
-            ) {
-                val items = AccentColor.entries
-                showSingleChoice("Акцентный цвет", items.map { it.label }, items.indexOf(prefs.accentColor)) {
-                    prefs.accentColor = items[it]
-                    renderCategory(activeCategory)
-                }
-            },
-            SettingRow(
-                id = "view_style",
-                title = "Вид списка каналов",
-                valueText = prefs.viewStyle.label
-            ) {
-                val items = ViewStyle.entries
-                showSingleChoice("Вид списка каналов", items.map { it.label }, items.indexOf(prefs.viewStyle)) {
-                    prefs.viewStyle = items[it]
-                    renderCategory(activeCategory)
-                }
             },
             SettingRow(
                 id = "sort_order",

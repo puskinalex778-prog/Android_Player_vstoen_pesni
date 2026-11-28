@@ -13,9 +13,12 @@
 
     <TextView
         android:id="@+id/tvChannelNumber"
-        android:layout_width="38dp"
+        android:layout_width="wrap_content"
         android:layout_height="wrap_content"
-        android:gravity="center"
+        android:layout_marginEnd="10dp"
+        android:gravity="end"
+        android:minWidth="46dp"
+        android:singleLine="true"
         android:text="1"
         android:textColor="@color/accent_cyan"
         android:textSize="14sp"

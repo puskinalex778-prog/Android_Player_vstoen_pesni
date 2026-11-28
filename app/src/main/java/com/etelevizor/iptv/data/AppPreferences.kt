@@ -30,15 +30,24 @@ class AppPreferences(context: Context) {
 
     // ==================== INTERFACE & APPEARANCE ====================
     var appTheme: AppTheme
-        get() = AppTheme.fromKey(prefs.getString("app_theme", AppTheme.DARK.key))
+        get() = AppTheme.fromKey(prefs.getString("app_theme", AppTheme.DARK_BLUE_GOLD.key))
         set(v) = prefs.edit().putString("app_theme", v.key).apply()
+
+    var homeLayoutStyle: HomeLayoutStyle
+        get() = HomeLayoutStyle.fromKey(prefs.getString("home_layout_style", HomeLayoutStyle.TILES.key))
+        set(v) = prefs.edit().putString("home_layout_style", v.key).apply()
+
+    /** normal, large, xlarge */
+    var playerButtonSize: String
+        get() = prefs.getString("player_button_size", "large") ?: "large"
+        set(v) = prefs.edit().putString("player_button_size", v).apply()
 
     var accentColor: AccentColor
         get() = AccentColor.fromKey(prefs.getString("accent_color", AccentColor.CYAN.key))
         set(v) = prefs.edit().putString("accent_color", v.key).apply()
 
     var viewStyle: ViewStyle
-        get() = ViewStyle.fromKey(prefs.getString("view_style", ViewStyle.LIST.key))
+        get() = ViewStyle.fromKey(prefs.getString("view_style", ViewStyle.GRID.key))
         set(v) = prefs.edit().putString("view_style", v.key).apply()
 
     var sortOrder: SortOrder

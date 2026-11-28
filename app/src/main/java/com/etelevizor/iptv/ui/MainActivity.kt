@@ -20,11 +20,13 @@ import com.bumptech.glide.Glide
 import com.etelevizor.iptv.ETelevizorApp
 import com.etelevizor.iptv.R
 import com.etelevizor.iptv.databinding.ActivityMainPhoneBinding
+import com.etelevizor.iptv.databinding.ActivityMainTilesBinding
 import com.etelevizor.iptv.databinding.ActivityMainTvBinding
 import com.etelevizor.iptv.model.*
 import com.etelevizor.iptv.player.DualPlayerEngine
 import com.etelevizor.iptv.player.PlayerActivity
 import com.etelevizor.iptv.util.DeviceModeHelper
+import com.etelevizor.iptv.util.ThemeHelper
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import kotlinx.coroutines.launch
 
@@ -35,7 +37,10 @@ class MainActivity : BaseActivity() {
 
     private var tvBinding: ActivityMainTvBinding? = null
     private var phoneBinding: ActivityMainPhoneBinding? = null
+    private var tilesBinding: ActivityMainTilesBinding? = null
     private var isTvUi: Boolean = false
+    private var appliedHomeStyle: HomeLayoutStyle = HomeLayoutStyle.TILES
+    private var appliedTheme: AppTheme = AppTheme.DARK_BLUE_GOLD
     private var appliedFontScale: Float = 1.0f
     private var appliedFontStyle: FontStyle = FontStyle.CLEAR_BOLD
 
@@ -43,11 +48,14 @@ class MainActivity : BaseActivity() {
     private var filteredChannels: List<Channel> = emptyList()
     private var currentSection: ContentSection = ContentSection.LIVE
     private var selectedGroup: String = "Все"
+    private var isInsideTileFolder: Boolean = false
+    private var lastOpenedTileFolderPos: Int = 0
     private var searchQuery: String = ""
     private var hasHandledStartupAutoPlay: Boolean = false
     private var lastBackPressMs: Long = 0L
 
-    private lateinit var groupAdapter: GroupAdapter
+    private var groupAdapter: GroupAdapter? = null
+    private var folderTileAdapter: FolderTileAdapter? = null
     private lateinit var channelAdapter: ChannelAdapter
 
     private val clockHandler = Handler(Looper.getMainLooper())
@@ -75,11 +83,15 @@ class MainActivity : BaseActivity() {
         }
 
         isTvUi = DeviceModeHelper.isTvMode(this, prefs)
+        appliedHomeStyle = prefs.homeLayoutStyle
+        appliedTheme = prefs.appTheme
         appliedFontScale = prefs.fontScale
         appliedFontStyle = prefs.fontStyle
         DeviceModeHelper.applyOrientation(this, prefs, isPlayer = false)
 
-        if (isTvUi) {
+        if (appliedHomeStyle == HomeLayoutStyle.TILES) {
+            setupTilesUi()
+        } else if (isTvUi) {
             setupTvUi()
         } else {
             setupPhoneUi()
@@ -123,6 +135,8 @@ class MainActivity : BaseActivity() {
         // If user switched TV / Phone mode, Font Size, or Font Style in Settings, recreate immediately!
         val shouldBeTv = DeviceModeHelper.isTvMode(this, prefs)
         if (shouldBeTv != isTvUi ||
+            prefs.homeLayoutStyle != appliedHomeStyle ||
+            prefs.appTheme != appliedTheme ||
             prefs.fontScale != appliedFontScale ||
             prefs.fontStyle != appliedFontStyle
         ) {
@@ -131,13 +145,116 @@ class MainActivity : BaseActivity() {
         }
         applyThemeColors()
         updateModeLabels()
+        tilesBinding?.rvTileChannels?.let { applyChannelLayoutManager(it) }
+        tvBinding?.rvChannelsTv?.let { applyChannelLayoutManager(it) }
+        phoneBinding?.rvChannelsPhone?.let { applyChannelLayoutManager(it) }
         reloadData()
-        if (isTvUi) clockHandler.post(clockTick)
+        if (tvBinding != null) clockHandler.post(clockTick)
     }
 
     override fun onPause() {
         super.onPause()
         clockHandler.removeCallbacks(clockTick)
+    }
+
+    // ==================== TELEVIZO-STYLE TILES INTERFACE (PHOTOS 7 & 8) ====================
+    private fun setupTilesUi() {
+        val b = ActivityMainTilesBinding.inflate(layoutInflater)
+        tilesBinding = b
+        setContentView(b.root)
+
+        applyThemeColors()
+
+        folderTileAdapter = FolderTileAdapter(
+            prefs = prefs,
+            onSelect = { entry -> openTileFolder(entry) },
+            onLongClick = { entry -> if (entry.specialSection == null) showGroupContextMenu(entry) }
+        )
+        val folderCols = if (isTvUi) 4 else 2
+        b.rvFolderTiles.layoutManager = GridLayoutManager(this, folderCols)
+        b.rvFolderTiles.adapter = folderTileAdapter
+
+        channelAdapter = ChannelAdapter(
+            prefs = prefs,
+            repo = app.repository,
+            viewStyle = prefs.viewStyle,
+            onClick = { ch, pos -> onChannelClicked(ch, pos) },
+            onLongClick = { ch -> showChannelContextMenu(ch) }
+        )
+        applyChannelLayoutManager(b.rvTileChannels)
+        b.rvTileChannels.adapter = channelAdapter
+
+        b.btnTilesBack.setOnClickListener { exitTileFolder() }
+        b.btnTilesSearch.setOnClickListener { startActivity(Intent(this, SearchActivity::class.java)) }
+        b.btnTilesEpg.setOnClickListener { startActivity(Intent(this, EpgActivity::class.java)) }
+        b.btnTilesSort.setOnClickListener { showSortDialog() }
+        b.btnTilesViewToggle.setOnClickListener { cycleViewStyle() }
+        b.btnTilesRefresh.setOnClickListener { refreshPlaylistsNow() }
+        b.btnTilesSettings.setOnClickListener { openProtectedActivity(SettingsActivity::class.java) }
+
+        b.tilesPlaylistBar.setOnClickListener { showPlaylistSwitcherDialog() }
+        b.btnTilesFreeParser.setOnClickListener { openFreePlaylistParser() }
+        b.btnTilesModeSwitch.setOnClickListener { openDeviceModeSwitcher() }
+        b.btnTilesEmptyAdd.setOnClickListener { showQuickAddPlaylistMenu() }
+        b.btnTilesEmptyParser.setOnClickListener { openFreePlaylistParser() }
+
+        updateModeLabels()
+        showFolderTilesView()
+    }
+
+    private fun openTileFolder(entry: GroupEntry) {
+        if (entry.isLocked && entry.specialSection == null) {
+            Dialogs.showPinVerifyDialog(this, prefs.parentalPin, "Папка «${entry.name}»") {
+                enterTileFolderUnlocked(entry)
+            }
+        } else {
+            enterTileFolderUnlocked(entry)
+        }
+    }
+
+    private fun enterTileFolderUnlocked(entry: GroupEntry) {
+        isInsideTileFolder = true
+        if (entry.specialSection != null) {
+            currentSection = entry.specialSection
+            selectedGroup = "Все"
+        } else {
+            currentSection = ContentSection.LIVE
+            selectedGroup = if (entry.name == "Все каналы") "Все" else entry.name
+        }
+        val b = tilesBinding ?: return
+        b.btnTilesBack.visibility = View.VISIBLE
+        b.ivTilesLogo.visibility = View.GONE
+        b.tilesPlaylistBar.visibility = View.GONE
+        b.tvTilesTitle.text = entry.name
+        b.rvFolderTiles.visibility = View.GONE
+        b.rvTileChannels.visibility = View.VISIBLE
+        applyFiltersAndRender()
+        b.rvTileChannels.post {
+            b.rvTileChannels.findViewHolderForAdapterPosition(0)?.itemView?.requestFocus()
+                ?: b.rvTileChannels.requestFocus()
+        }
+    }
+
+    private fun exitTileFolder() {
+        isInsideTileFolder = false
+        currentSection = ContentSection.LIVE
+        selectedGroup = "Все"
+        showFolderTilesView()
+    }
+
+    private fun showFolderTilesView() {
+        val b = tilesBinding ?: return
+        b.btnTilesBack.visibility = View.GONE
+        b.ivTilesLogo.visibility = View.VISIBLE
+        b.tilesPlaylistBar.visibility = View.VISIBLE
+        b.tvTilesTitle.text = getString(R.string.app_name)
+        b.rvFolderTiles.visibility = View.VISIBLE
+        b.rvTileChannels.visibility = View.GONE
+        applyFiltersAndRender()
+        b.rvFolderTiles.post {
+            b.rvFolderTiles.findViewHolderForAdapterPosition(lastOpenedTileFolderPos)?.itemView?.requestFocus()
+                ?: b.rvFolderTiles.requestFocus()
+        }
     }
 
     // ==================== TV INTERFACE (ANDROID TV / D-PAD REMOTE) ====================
@@ -177,8 +294,7 @@ class MainActivity : BaseActivity() {
         b.navSeries.setOnClickListener { switchSection(ContentSection.SERIES) }
         b.navEpg.setOnClickListener { startActivity(Intent(this, EpgActivity::class.java)) }
         b.navSearch.setOnClickListener {
-            switchSection(ContentSection.SEARCH)
-            b.etSearchTv.requestFocus()
+            startActivity(Intent(this, SearchActivity::class.java))
         }
         b.navPlaylists.setOnClickListener { openProtectedActivity(PlaylistsActivity::class.java) }
         b.navFreeSearch.setOnClickListener { openFreePlaylistParser() }
@@ -247,15 +363,7 @@ class MainActivity : BaseActivity() {
         b.btnPhoneSettings.setOnClickListener { openProtectedActivity(SettingsActivity::class.java) }
 
         b.btnPhoneSearch.setOnClickListener {
-            val showing = b.phoneSearchBar.visibility == View.VISIBLE
-            b.phoneSearchBar.visibility = if (showing) View.GONE else View.VISIBLE
-            if (!showing) {
-                b.etSearchPhone.requestFocus()
-            } else {
-                b.etSearchPhone.setText("")
-                searchQuery = ""
-                applyFiltersAndRender()
-            }
+            startActivity(Intent(this, SearchActivity::class.java))
         }
         b.btnPhoneClearSearch.setOnClickListener {
             b.etSearchPhone.setText("")
@@ -304,21 +412,31 @@ class MainActivity : BaseActivity() {
         tvBinding?.tvPreviewPanel?.setBackgroundColor(theme.surfaceColor)
         tvBinding?.tvPreviewPanel?.visibility = if (prefs.showTvPreviewPanel) View.VISIBLE else View.GONE
         phoneBinding?.phoneMainRoot?.setBackgroundColor(theme.bgColor)
+        tilesBinding?.tilesMainRoot?.setBackgroundColor(theme.bgColor)
+        tilesBinding?.tilesTopBar?.setBackgroundColor(theme.surfaceColor)
+        tilesBinding?.tilesPlaylistBar?.setBackgroundColor(
+            ThemeHelper.blendColors(theme.surfaceColor, theme.cardColor, 0.5f)
+        )
     }
 
     private fun updateModeLabels() {
         val label = DeviceModeHelper.activeModeShortLabel(this, prefs)
         tvBinding?.navDeviceMode?.text = label
+        tilesBinding?.btnTilesModeSwitch?.text = if (isTvUi) "📺 ТВ" else "📱 Телефон"
     }
 
     private fun applyChannelLayoutManager(rv: RecyclerView) {
         val style = prefs.viewStyle
         channelAdapter.setViewStyle(style)
-        rv.layoutManager = if (style == ViewStyle.GRID) {
-            val cols = if (isTvUi) 3 else 2
-            GridLayoutManager(this, cols)
-        } else {
-            LinearLayoutManager(this)
+        rv.layoutManager = when (style) {
+            ViewStyle.GRID -> {
+                val cols = if (isTvUi) (if (tilesBinding != null) 4 else 3) else 2
+                GridLayoutManager(this, cols)
+            }
+            ViewStyle.COMPACT -> {
+                if (isTvUi && tilesBinding != null) GridLayoutManager(this, 2) else LinearLayoutManager(this)
+            }
+            ViewStyle.LIST -> LinearLayoutManager(this)
         }
     }
 
@@ -347,13 +465,21 @@ class MainActivity : BaseActivity() {
     private fun updatePlaylistHeaderLabel() {
         val playlists = prefs.getPlaylists()
         val activeId = prefs.activePlaylistId
+        val activePl = playlists.firstOrNull { it.id == activeId }
         val label = if (activeId == "ALL") {
             if (playlists.isEmpty()) "Нет плейлистов ▾" else "Все плейлисты (${playlists.count { it.enabled }}) ▾"
         } else {
-            (playlists.firstOrNull { it.id == activeId }?.name ?: "Плейлист") + " ▾"
+            (activePl?.name ?: "Плейлист") + " ▾"
         }
         tvBinding?.tvPlaylistHeader?.text = label
         phoneBinding?.tvPhonePlaylistSub?.text = label
+        tilesBinding?.tvTilesPlaylistName?.text = label
+        tilesBinding?.tvTilesPlaylistSub?.text = when {
+            playlists.isEmpty() -> "Нажмите для добавления плейлиста"
+            prefs.hidePlaylistUrls -> "Плейлистов активно: ${playlists.count { it.enabled }} • Каналов: ${allChannels.size}"
+            activePl != null -> activePl.url.ifBlank { activePl.xtreamServer }
+            else -> "Каналов всего: ${allChannels.size} • Нажмите для смены плейлиста"
+        }
     }
 
     private fun switchSection(section: ContentSection) {
@@ -423,7 +549,43 @@ class MainActivity : BaseActivity() {
         if (groupEntries.none { it.name == selectedGroup }) {
             selectedGroup = groupEntries.firstOrNull()?.name ?: "Все"
         }
-        groupAdapter.submitList(groupEntries, selectedGroup)
+        groupAdapter?.submitList(groupEntries, selectedGroup)
+
+        // Populate Photo 8 Folder Tiles (Все каналы, Недавно просмотренное, Избранное, Фильмы, Сериалы + all groups!)
+        if (tilesBinding != null) {
+            val liveVisible = allChannels.filter { ch ->
+                ch.contentType == ContentType.LIVE &&
+                    (showHidden || (!hiddenChannels.contains(ch.id) && !hiddenGroups.contains(ch.group))) &&
+                    !(prefs.hideLockedChannels && app.repository.isChannelLocked(ch))
+            }
+            val tileFolders = mutableListOf<GroupEntry>()
+            if (prefs.showAllChannelsGroup) {
+                tileFolders.add(GroupEntry("Все каналы", liveVisible.size, specialSection = ContentSection.LIVE))
+            }
+            val recentCount = prefs.getWatchHistory().size
+            tileFolders.add(GroupEntry("Недавно просмотренное", recentCount, specialSection = ContentSection.RECENT))
+            tileFolders.add(GroupEntry("Избранное ★", favIds.size, specialSection = ContentSection.FAVORITES))
+            val moviesCount = allChannels.count { it.contentType == ContentType.MOVIE }
+            if (moviesCount > 0) tileFolders.add(GroupEntry("Фильмы (VOD)", moviesCount, specialSection = ContentSection.MOVIES))
+            val seriesCount = allChannels.count { it.contentType == ContentType.SERIES }
+            if (seriesCount > 0) tileFolders.add(GroupEntry("Сериалы", seriesCount, specialSection = ContentSection.SERIES))
+
+            val liveGroupCounts = LinkedHashMap<String, Int>()
+            for (ch in liveVisible) {
+                liveGroupCounts[ch.group] = (liveGroupCounts[ch.group] ?: 0) + 1
+            }
+            for ((grp, cnt) in liveGroupCounts) {
+                tileFolders.add(
+                    GroupEntry(
+                        name = grp,
+                        count = cnt,
+                        isLocked = app.repository.isGroupLocked(grp),
+                        isHidden = hiddenGroups.contains(grp)
+                    )
+                )
+            }
+            folderTileAdapter?.submitList(tileFolders)
+        }
 
         // 3. Filter by selected group + search query
         val q = searchQuery.trim().lowercase()
@@ -468,6 +630,11 @@ class MainActivity : BaseActivity() {
             b.tvPhoneEmptyTitle.text = if (!hasPlaylists) "Нет добавленных плейлистов" else "В этом разделе пока пусто"
             b.btnPhoneEmptyAdd.visibility = if (!hasPlaylists) View.VISIBLE else View.GONE
             b.btnPhoneEmptyDemo.visibility = if (!hasPlaylists) View.VISIBLE else View.GONE
+        }
+        tilesBinding?.let { b ->
+            val tilesEmpty = if (isInsideTileFolder) isEmpty else !hasPlaylists
+            b.tilesEmptyState.visibility = if (tilesEmpty) View.VISIBLE else View.GONE
+            b.tvTilesEmptyTitle.text = if (!hasPlaylists) "Нет добавленных плейлистов" else "В этой папке пока пусто"
         }
 
         if (isTvUi && filteredChannels.isNotEmpty()) {
@@ -714,14 +881,15 @@ class MainActivity : BaseActivity() {
 
     private fun cycleViewStyle() {
         val next = when (prefs.viewStyle) {
-            ViewStyle.LIST -> ViewStyle.GRID
-            ViewStyle.GRID -> ViewStyle.COMPACT
-            ViewStyle.COMPACT -> ViewStyle.LIST
+            ViewStyle.GRID -> ViewStyle.LIST
+            ViewStyle.LIST -> ViewStyle.COMPACT
+            ViewStyle.COMPACT -> ViewStyle.GRID
         }
         prefs.viewStyle = next
+        tilesBinding?.rvTileChannels?.let { applyChannelLayoutManager(it) }
         tvBinding?.rvChannelsTv?.let { applyChannelLayoutManager(it) }
         phoneBinding?.rvChannelsPhone?.let { applyChannelLayoutManager(it) }
-        Toast.makeText(this, "Вид: ${next.label}", Toast.LENGTH_SHORT).show()
+        Toast.makeText(this, "Отображение: ${next.label}", Toast.LENGTH_SHORT).show()
     }
 
     private fun showSortDialog() {
@@ -879,6 +1047,7 @@ class MainActivity : BaseActivity() {
     private fun setLoading(loading: Boolean) {
         tvBinding?.tvLoadingBar?.visibility = if (loading) View.VISIBLE else View.GONE
         phoneBinding?.swipeRefreshPhone?.isRefreshing = loading
+        tilesBinding?.tilesLoadingBar?.visibility = if (loading) View.VISIBLE else View.GONE
     }
 
     // ==================== REMOTE CONTROL SHORTCUTS ON HOME SCREEN ====================
@@ -891,12 +1060,22 @@ class MainActivity : BaseActivity() {
             startActivity(Intent(this, EpgActivity::class.java))
             return true
         }
-        if (keyCode == KeyEvent.KEYCODE_BACK && prefs.doubleBackToExit) {
-            val now = System.currentTimeMillis()
-            if (now - lastBackPressMs > 2000L) {
-                lastBackPressMs = now
-                Toast.makeText(this, "Нажмите «Назад» ещё раз для выхода из Е-Телевизёр", Toast.LENGTH_SHORT).show()
+        if (keyCode == KeyEvent.KEYCODE_SEARCH) {
+            startActivity(Intent(this, SearchActivity::class.java))
+            return true
+        }
+        if (keyCode == KeyEvent.KEYCODE_BACK) {
+            if (tilesBinding != null && isInsideTileFolder) {
+                exitTileFolder()
                 return true
+            }
+            if (prefs.doubleBackToExit) {
+                val now = System.currentTimeMillis()
+                if (now - lastBackPressMs > 2000L) {
+                    lastBackPressMs = now
+                    Toast.makeText(this, "Нажмите «Назад» ещё раз для выхода из Е-Телевизёр", Toast.LENGTH_SHORT).show()
+                    return true
+                }
             }
         }
         return super.onKeyDown(keyCode, event)

@@ -15,6 +15,7 @@ import com.etelevizor.iptv.data.AppPreferences
 import com.etelevizor.iptv.data.IptvRepository
 import com.etelevizor.iptv.model.*
 import com.etelevizor.iptv.util.DeviceModeHelper
+import com.etelevizor.iptv.util.ThemeHelper
 
 class ChannelAdapter(
     private val prefs: AppPreferences,
@@ -124,6 +125,9 @@ class ChannelAdapter(
         }
 
         holder.itemView.isSelected = channel.id == selectedChannelId
+        val theme = prefs.appTheme
+        holder.itemView.background = ThemeHelper.createFocusTileDrawable(holder.itemView.context, theme, cornerDp = 8f)
+        holder.tvNumber.setTextColor(theme.accentColor)
 
         holder.itemView.setOnClickListener { onClick(channel, position) }
         holder.itemView.setOnLongClickListener {
@@ -132,10 +136,14 @@ class ChannelAdapter(
         }
         holder.itemView.setOnFocusChangeListener { v, hasFocus ->
             if (hasFocus) {
-                v.animate().scaleX(1.02f).scaleY(1.02f).setDuration(100).start()
+                holder.tvName.setTextColor(theme.focusTextColor)
+                holder.tvEpg.setTextColor(theme.focusTextColor)
+                v.animate().scaleX(1.02f).scaleY(1.02f).setDuration(90).start()
                 onFocus?.invoke(channel)
             } else {
-                v.animate().scaleX(1.0f).scaleY(1.0f).setDuration(100).start()
+                holder.tvName.setTextColor(v.context.getColor(R.color.text_primary))
+                holder.tvEpg.setTextColor(v.context.getColor(R.color.text_secondary))
+                v.animate().scaleX(1.0f).scaleY(1.0f).setDuration(90).start()
             }
         }
     }
@@ -365,7 +373,63 @@ class SettingCategoryAdapter(
     }
 }
 
-class SettingRowAdapter : RecyclerView.Adapter<SettingRowAdapter.RowVH>() {
+class FolderTileAdapter(
+    private val prefs: AppPreferences,
+    private val onSelect: (GroupEntry) -> Unit,
+    private val onLongClick: ((GroupEntry) -> Unit)? = null
+) : RecyclerView.Adapter<FolderTileAdapter.FolderVH>() {
+
+    private var items: List<GroupEntry> = emptyList()
+
+    fun submitList(list: List<GroupEntry>) {
+        items = list
+        notifyDataSetChanged()
+    }
+
+    override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): FolderVH {
+        val v = LayoutInflater.from(parent.context).inflate(R.layout.item_folder_tile, parent, false)
+        return FolderVH(v)
+    }
+
+    override fun getItemCount(): Int = items.size
+
+    override fun onBindViewHolder(holder: FolderVH, position: Int) {
+        val group = items[position]
+        val theme = prefs.appTheme
+        val prefix = if (group.isLocked) "🔒 " else ""
+        holder.tvName.text = "$prefix${group.name}"
+        holder.tvCount.text = if (group.count > 0) group.count.toString() else ""
+        holder.itemView.background = ThemeHelper.createFocusTileDrawable(holder.itemView.context, theme, cornerDp = 8f)
+        holder.tvName.setTextColor(holder.itemView.context.getColor(R.color.text_primary))
+        holder.tvCount.setTextColor(theme.accentColor)
+
+        holder.itemView.setOnClickListener { onSelect(group) }
+        holder.itemView.setOnLongClickListener {
+            onLongClick?.invoke(group)
+            onLongClick != null
+        }
+        holder.itemView.setOnFocusChangeListener { v, hasFocus ->
+            if (hasFocus) {
+                holder.tvName.setTextColor(theme.focusTextColor)
+                holder.tvCount.setTextColor(theme.focusTextColor)
+                v.animate().scaleX(1.02f).scaleY(1.02f).setDuration(90).start()
+            } else {
+                holder.tvName.setTextColor(v.context.getColor(R.color.text_primary))
+                holder.tvCount.setTextColor(theme.accentColor)
+                v.animate().scaleX(1.0f).scaleY(1.0f).setDuration(90).start()
+            }
+        }
+    }
+
+    class FolderVH(v: View) : RecyclerView.ViewHolder(v) {
+        val tvName: TextView = v.findViewById(R.id.tvFolderName)
+        val tvCount: TextView = v.findViewById(R.id.tvFolderCount)
+    }
+}
+
+class SettingRowAdapter(
+    private val prefs: AppPreferences? = null
+) : RecyclerView.Adapter<SettingRowAdapter.RowVH>() {
 
     private var items: List<SettingRow> = emptyList()
 
@@ -383,6 +447,22 @@ class SettingRowAdapter : RecyclerView.Adapter<SettingRowAdapter.RowVH>() {
 
     override fun onBindViewHolder(holder: RowVH, position: Int) {
         val row = items[position]
+        val theme = prefs?.appTheme
+        if (theme != null) {
+            holder.itemView.background = ThemeHelper.createFocusTileDrawable(holder.itemView.context, theme, cornerDp = 8f)
+            holder.tvValue.setTextColor(theme.accentColor)
+            holder.itemView.setOnFocusChangeListener { v, hasFocus ->
+                if (hasFocus) {
+                    holder.tvTitle.setTextColor(theme.focusTextColor)
+                    holder.tvSubtitle.setTextColor(theme.focusTextColor)
+                    holder.tvValue.setTextColor(theme.focusTextColor)
+                } else {
+                    holder.tvTitle.setTextColor(v.context.getColor(R.color.text_primary))
+                    holder.tvSubtitle.setTextColor(v.context.getColor(R.color.text_secondary))
+                    holder.tvValue.setTextColor(theme.accentColor)
+                }
+            }
+        }
         holder.tvTitle.text = row.title
         if (row.subtitle.isNotBlank()) {
             holder.tvSubtitle.visibility = View.VISIBLE

@@ -41,12 +41,21 @@ enum class ContentType(val key: String) {
 }
 
 enum class ViewStyle(val key: String, val label: String) {
-    LIST("list", "Список с телепрограммой"),
-    GRID("grid", "Крупная плитка"),
-    COMPACT("compact", "Компактный список");
+    GRID("grid", "Плитки с телепрограммой"),
+    LIST("list", "Подробный список с EPG"),
+    COMPACT("compact", "Компактный список / сетка");
 
     companion object {
-        fun fromKey(key: String?): ViewStyle = entries.firstOrNull { it.key == key } ?: LIST
+        fun fromKey(key: String?): ViewStyle = entries.firstOrNull { it.key == key } ?: GRID
+    }
+}
+
+enum class HomeLayoutStyle(val key: String, val label: String) {
+    TILES("tiles", "Плитки папок (как в Televizo)"),
+    COLUMNS("columns", "Колонки с превью (Классический)");
+
+    companion object {
+        fun fromKey(key: String?): HomeLayoutStyle = entries.firstOrNull { it.key == key } ?: TILES
     }
 }
 
@@ -61,14 +70,119 @@ enum class SortOrder(val key: String, val label: String) {
     }
 }
 
-enum class AppTheme(val key: String, val label: String, val bgColor: Int, val surfaceColor: Int, val cardColor: Int) {
-    DARK("dark", "Тёмная классическая", 0xFF0D1117.toInt(), 0xFF161B22.toInt(), 0xFF1E2633.toInt()),
-    AMOLED("amoled", "AMOLED чёрная", 0xFF000000.toInt(), 0xFF0D0D0F.toInt(), 0xFF16171A.toInt()),
-    MIDNIGHT("midnight", "Полночный синий", 0xFF091021.toInt(), 0xFF101C36.toInt(), 0xFF17274A.toInt()),
-    GRAPHITE("graphite", "Графит", 0xFF181A1F.toInt(), 0xFF21242B.toInt(), 0xFF2A2E37.toInt());
+enum class AppTheme(
+    val key: String,
+    val label: String,
+    val bgColor: Int,
+    val surfaceColor: Int,
+    val cardColor: Int,
+    val accentColor: Int,
+    val focusFillColor: Int,
+    val focusTextColor: Int
+) {
+    DARK_BLUE_GOLD(
+        "dark_blue_gold",
+        "Тёмно-синий + Янтарный (Классика ТВ)",
+        0xFF101730.toInt(),
+        0xFF162044.toInt(),
+        0xFF1F2D5C.toInt(),
+        0xFFE8B474.toInt(),
+        0xFFD9B084.toInt(),
+        0xFF141824.toInt()
+    ),
+    DARK_BLUE_TEAL(
+        "dark_blue_teal",
+        "Тёмно-синий + Бирюзовый",
+        0xFF0C1829.toInt(),
+        0xFF12233C.toInt(),
+        0xFF1A3152.toInt(),
+        0xFF14D8C4.toInt(),
+        0xFF14B8A6.toInt(),
+        0xFF071318.toInt()
+    ),
+    DARK_BLUE_BLUE(
+        "dark_blue_blue",
+        "Тёмно-синий + Синий",
+        0xFF0B142B.toInt(),
+        0xFF111F42.toInt(),
+        0xFF192C5C.toInt(),
+        0xFF4DA3FF.toInt(),
+        0xFF3B82F6.toInt(),
+        0xFFFFFFFF.toInt()
+    ),
+    INDIGO_LIME(
+        "indigo_lime",
+        "Индиго + Лаймовый",
+        0xFF141538.toInt(),
+        0xFF1C1E4D.toInt(),
+        0xFF262966.toInt(),
+        0xFFA3E635.toInt(),
+        0xFF84CC16.toInt(),
+        0xFF0E1506.toInt()
+    ),
+    INDIGO_LILAC(
+        "indigo_lilac",
+        "Индиго + Сиреневый",
+        0xFF161238.toInt(),
+        0xFF201A4D.toInt(),
+        0xFF2C2466.toInt(),
+        0xFFD8B4FE.toInt(),
+        0xFFA855F7.toInt(),
+        0xFFFFFFFF.toInt()
+    ),
+    DARK_BLUE_MAGENTA(
+        "dark_blue_magenta",
+        "Тёмно-синий + Пурпурный",
+        0xFF121533.toInt(),
+        0xFF1B204A.toInt(),
+        0xFF252B63.toInt(),
+        0xFFF472B6.toInt(),
+        0xFFEC4899.toInt(),
+        0xFFFFFFFF.toInt()
+    ),
+    DARK_BLUE_LAVENDER(
+        "dark_blue_lavender",
+        "Тёмно-синий + Лавандовый",
+        0xFF131938.toInt(),
+        0xFF1B244F.toInt(),
+        0xFF253069.toInt(),
+        0xFFC4B5FD.toInt(),
+        0xFF9F8FEF.toInt(),
+        0xFF121024.toInt()
+    ),
+    DARK(
+        "dark",
+        "Тёмная классическая + Циан",
+        0xFF0D1117.toInt(),
+        0xFF161B22.toInt(),
+        0xFF1E2633.toInt(),
+        0xFF00D4FF.toInt(),
+        0xFF264566.toInt(),
+        0xFFFFFFFF.toInt()
+    ),
+    AMOLED(
+        "amoled",
+        "AMOLED чёрная + Циан",
+        0xFF000000.toInt(),
+        0xFF0D0D10.toInt(),
+        0xFF17181D.toInt(),
+        0xFF00D4FF.toInt(),
+        0xFF1A3A52.toInt(),
+        0xFFFFFFFF.toInt()
+    ),
+    GRAPHITE(
+        "graphite",
+        "Графит + Изумруд",
+        0xFF181A1F.toInt(),
+        0xFF21242B.toInt(),
+        0xFF2A2E37.toInt(),
+        0xFF10B981.toInt(),
+        0xFF10B981.toInt(),
+        0xFF061610.toInt()
+    );
 
     companion object {
-        fun fromKey(key: String?): AppTheme = entries.firstOrNull { it.key == key } ?: DARK
+        fun fromKey(key: String?): AppTheme = entries.firstOrNull { it.key == key } ?: DARK_BLUE_GOLD
     }
 }
 
@@ -280,5 +394,11 @@ data class GroupEntry(
     val name: String,
     val count: Int,
     val isLocked: Boolean = false,
-    val isHidden: Boolean = false
+    val isHidden: Boolean = false,
+    val specialSection: ContentSection? = null
+)
+
+data class EpgSearchHit(
+    val channel: Channel,
+    val program: EpgProgram
 )

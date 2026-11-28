@@ -7,29 +7,141 @@
     android:background="@color/black"
     android:keepScreenOn="true">
 
-    <!-- Engine 1: Media3 ExoPlayer -->
-    <androidx.media3.ui.PlayerView
-        android:id="@+id/exoPlayerView"
+    <!-- Split-capable root: Fullscreen normally; Video Left + EPG Right in Split Mode (Photo 9) -->
+    <LinearLayout
+        android:id="@+id/splitMainContainer"
         android:layout_width="match_parent"
         android:layout_height="match_parent"
-        android:keepScreenOn="true"
-        app:surface_type="surface_view"
-        app:use_controller="false" />
+        android:orientation="horizontal">
 
-    <!-- Engine 2: LibVLC -->
-    <org.videolan.libvlc.util.VLCVideoLayout
-        android:id="@+id/vlcVideoLayout"
-        android:layout_width="match_parent"
-        android:layout_height="match_parent"
-        android:keepScreenOn="true"
-        android:visibility="gone" />
+        <!-- Video Stage -->
+        <FrameLayout
+            android:id="@+id/videoStageFrame"
+            android:layout_width="0dp"
+            android:layout_height="match_parent"
+            android:layout_weight="1"
+            android:background="@color/black">
 
-    <!-- Touch surface for Phone gestures -->
-    <View
-        android:id="@+id/touchOverlay"
-        android:layout_width="match_parent"
-        android:layout_height="match_parent"
-        android:background="@android:color/transparent" />
+            <!-- Engine 1: Media3 ExoPlayer -->
+            <androidx.media3.ui.PlayerView
+                android:id="@+id/exoPlayerView"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:keepScreenOn="true"
+                app:surface_type="surface_view"
+                app:use_controller="false" />
+
+            <!-- Engine 2: LibVLC -->
+            <org.videolan.libvlc.util.VLCVideoLayout
+                android:id="@+id/vlcVideoLayout"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:keepScreenOn="true"
+                android:visibility="gone" />
+
+            <!-- Touch surface for Phone gestures -->
+            <View
+                android:id="@+id/touchOverlay"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:background="@android:color/transparent" />
+        </FrameLayout>
+
+        <!-- Right Half Split EPG Panel (Photo 9: Live video on left, Прямой эфир / Архив on right) -->
+        <LinearLayout
+            android:id="@+id/splitEpgPanel"
+            android:layout_width="0dp"
+            android:layout_height="match_parent"
+            android:layout_weight="1"
+            android:background="@color/bg_surface"
+            android:orientation="vertical"
+            android:padding="14dp"
+            android:visibility="gone">
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:gravity="center_vertical"
+                android:orientation="horizontal"
+                android:paddingBottom="8dp">
+
+                <TextView
+                    android:id="@+id/tvSplitChannelTitle"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:ellipsize="end"
+                    android:maxLines="1"
+                    android:text="Телепрограмма"
+                    android:textColor="@color/text_primary"
+                    android:textSize="18sp"
+                    android:textStyle="bold" />
+
+                <androidx.appcompat.widget.AppCompatButton
+                    android:id="@+id/btnSplitFullscreen"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:background="@drawable/bg_focus_button"
+                    android:minHeight="40dp"
+                    android:paddingHorizontal="14dp"
+                    android:paddingVertical="8dp"
+                    android:text="⛶ Полный экран"
+                    android:textAllCaps="false"
+                    android:textColor="@color/accent_cyan"
+                    android:textSize="13sp" />
+            </LinearLayout>
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginBottom="10dp"
+                android:orientation="horizontal">
+
+                <androidx.appcompat.widget.AppCompatButton
+                    android:id="@+id/btnSplitTabLive"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_marginEnd="6dp"
+                    android:layout_weight="1"
+                    android:background="@drawable/bg_focus_button"
+                    android:minHeight="44dp"
+                    android:paddingVertical="8dp"
+                    android:text="Прямой эфир"
+                    android:textAllCaps="false"
+                    android:textColor="@color/accent_emerald"
+                    android:textSize="14sp" />
+
+                <androidx.appcompat.widget.AppCompatButton
+                    android:id="@+id/btnSplitTabArchive"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:background="@drawable/bg_focus_button"
+                    android:minHeight="44dp"
+                    android:paddingVertical="8dp"
+                    android:text="↺ Архив"
+                    android:textAllCaps="false"
+                    android:textColor="@color/accent_amber"
+                    android:textSize="14sp" />
+            </LinearLayout>
+
+            <androidx.recyclerview.widget.RecyclerView
+                android:id="@+id/rvSplitEpg"
+                android:layout_width="match_parent"
+                android:layout_height="0dp"
+                android:layout_weight="1" />
+
+            <TextView
+                android:id="@+id/tvSplitEpgEmpty"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:gravity="center"
+                android:padding="20dp"
+                android:text="Программа отсутствует для этого канала"
+                android:textColor="@color/text_secondary"
+                android:visibility="gone" />
+        </LinearLayout>
+    </LinearLayout>
 
     <!-- Buffering spinner & status -->
     <LinearLayout
@@ -56,7 +168,7 @@
             android:layout_marginTop="8dp"
             android:text="Подключение..."
             android:textColor="@color/text_primary"
-            android:textSize="13sp" />
+            android:textSize="14sp" />
     </LinearLayout>
 
     <!-- Gesture / Volume / Brightness / Seek Pill -->
@@ -66,10 +178,10 @@
         android:layout_height="wrap_content"
         android:layout_gravity="center"
         android:background="@drawable/bg_osd_pill"
-        android:paddingHorizontal="22dp"
-        android:paddingVertical="12dp"
+        android:paddingHorizontal="24dp"
+        android:paddingVertical="14dp"
         android:textColor="@color/text_primary"
-        android:textSize="20sp"
+        android:textSize="22sp"
         android:textStyle="bold"
         android:visibility="gone" />
 
@@ -83,8 +195,8 @@
         android:background="@drawable/bg_osd_pill"
         android:gravity="center_horizontal"
         android:orientation="vertical"
-        android:paddingHorizontal="20dp"
-        android:paddingVertical="12dp"
+        android:paddingHorizontal="22dp"
+        android:paddingVertical="14dp"
         android:visibility="gone">
 
         <TextView
@@ -93,22 +205,22 @@
             android:layout_height="wrap_content"
             android:text="012"
             android:textColor="@color/accent_cyan"
-            android:textSize="34sp"
+            android:textSize="36sp"
             android:textStyle="bold" />
 
         <TextView
             android:id="@+id/tvNumericChannelHint"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:maxWidth="240dp"
             android:ellipsize="end"
             android:maxLines="1"
+            android:maxWidth="260dp"
             android:text=""
             android:textColor="@color/text_primary"
-            android:textSize="14sp" />
+            android:textSize="15sp" />
     </LinearLayout>
 
-    <!-- Main OSD Overlay (Top bar + Televizo-style Bottom EPG/Action Bar) -->
+    <!-- Main OSD Overlay (Photos 1 & 6: Floating spacious glass card + LARGE buttons!) -->
     <FrameLayout
         android:id="@+id/osdContainer"
         android:layout_width="match_parent"
@@ -128,11 +240,11 @@
 
             <ImageButton
                 android:id="@+id/btnPlayerBack"
-                android:layout_width="42dp"
-                android:layout_height="42dp"
+                android:layout_width="48dp"
+                android:layout_height="48dp"
                 android:background="@drawable/bg_focus_row"
                 android:contentDescription="Назад"
-                android:padding="8dp"
+                android:padding="10dp"
                 android:src="@drawable/ic_back"
                 android:tint="@color/white" />
 
@@ -141,36 +253,36 @@
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:layout_marginStart="10dp"
-                android:background="@drawable/bg_badge_live"
-                android:paddingHorizontal="8dp"
-                android:paddingVertical="3dp"
+                android:background="@drawable/bg_badge_green"
+                android:paddingHorizontal="10dp"
+                android:paddingVertical="4dp"
                 android:text="● В ЭФИРЕ"
                 android:textColor="@color/white"
-                android:textSize="11sp"
+                android:textSize="12sp"
                 android:textStyle="bold" />
 
             <TextView
                 android:id="@+id/tvPlayerStats"
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"
-                android:layout_marginStart="10dp"
+                android:layout_marginStart="12dp"
                 android:layout_weight="1"
                 android:ellipsize="end"
                 android:maxLines="1"
                 android:text="ExoPlayer"
                 android:textColor="@color/text_secondary"
-                android:textSize="12sp" />
+                android:textSize="13sp" />
 
             <TextView
                 android:id="@+id/tvSleepBadge"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:layout_marginEnd="10dp"
+                android:layout_marginEnd="12dp"
                 android:background="@drawable/bg_badge_neutral"
-                android:paddingHorizontal="8dp"
-                android:paddingVertical="3dp"
+                android:paddingHorizontal="10dp"
+                android:paddingVertical="4dp"
                 android:textColor="@color/accent_amber"
-                android:textSize="12sp"
+                android:textSize="13sp"
                 android:visibility="gone" />
 
             <TextView
@@ -179,22 +291,24 @@
                 android:layout_height="wrap_content"
                 android:text="21:30"
                 android:textColor="@color/white"
-                android:textSize="20sp"
+                android:textSize="22sp"
                 android:textStyle="bold" />
         </LinearLayout>
 
-        <!-- BOTTOM TELEVIZO INFO & CONTROLS PANEL -->
+        <!-- BOTTOM FLOATING CARD (Photo 6 inspired: spacious, readable, BIG buttons!) -->
         <LinearLayout
+            android:id="@+id/osdBottomCard"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_gravity="bottom"
-            android:background="@drawable/bg_gradient_bottom"
+            android:layout_marginHorizontal="14dp"
+            android:layout_marginBottom="12dp"
+            android:background="@drawable/bg_osd_pill"
             android:orientation="vertical"
-            android:paddingHorizontal="20dp"
-            android:paddingTop="28dp"
-            android:paddingBottom="16dp">
+            android:paddingHorizontal="18dp"
+            android:paddingVertical="14dp">
 
-            <!-- Channel Info + EPG -->
+            <!-- Channel Info + EPG + Live Timer -->
             <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
@@ -203,8 +317,8 @@
 
                 <ImageView
                     android:id="@+id/ivPlayerLogo"
-                    android:layout_width="56dp"
-                    android:layout_height="56dp"
+                    android:layout_width="60dp"
+                    android:layout_height="60dp"
                     android:background="@drawable/bg_badge_neutral"
                     android:padding="6dp"
                     android:scaleType="fitCenter"
@@ -228,6 +342,7 @@
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
                             android:layout_marginEnd="8dp"
+                            android:singleLine="true"
                             android:text="1"
                             android:textColor="@color/accent_cyan"
                             android:textSize="20sp"
@@ -242,7 +357,17 @@
                             android:maxLines="1"
                             android:text="Канал"
                             android:textColor="@color/white"
-                            android:textSize="20sp"
+                            android:textSize="21sp"
+                            android:textStyle="bold" />
+
+                        <TextView
+                            android:id="@+id/tvPlayerElapsedTime"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_marginStart="8dp"
+                            android:text=""
+                            android:textColor="@color/accent_amber"
+                            android:textSize="15sp"
                             android:textStyle="bold" />
                     </LinearLayout>
 
@@ -250,12 +375,12 @@
                         android:id="@+id/tvPlayerProgramNow"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:layout_marginTop="2dp"
+                        android:layout_marginTop="3dp"
                         android:ellipsize="end"
                         android:maxLines="1"
                         android:text=""
                         android:textColor="@color/text_primary"
-                        android:textSize="14sp" />
+                        android:textSize="15sp" />
 
                     <TextView
                         android:id="@+id/tvPlayerProgramNext"
@@ -265,27 +390,53 @@
                         android:maxLines="1"
                         android:text=""
                         android:textColor="@color/text_secondary"
-                        android:textSize="12sp" />
+                        android:textSize="13sp" />
                 </LinearLayout>
             </LinearLayout>
 
-            <!-- EPG progress bar (for Live) -->
-            <ProgressBar
-                android:id="@+id/pbLiveEpg"
-                style="?android:attr/progressBarStyleHorizontal"
+            <!-- EPG progress bar with start/end time (Photo 6 style) -->
+            <LinearLayout
+                android:id="@+id/liveProgressRow"
                 android:layout_width="match_parent"
-                android:layout_height="4dp"
-                android:layout_marginTop="8dp"
-                android:max="100"
-                android:progress="0"
-                android:progressTint="@color/accent_cyan" />
+                android:layout_height="wrap_content"
+                android:layout_marginTop="10dp"
+                android:gravity="center_vertical"
+                android:orientation="horizontal">
+
+                <TextView
+                    android:id="@+id/tvLiveStartTime"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text=""
+                    android:textColor="@color/text_secondary"
+                    android:textSize="13sp" />
+
+                <ProgressBar
+                    android:id="@+id/pbLiveEpg"
+                    style="?android:attr/progressBarStyleHorizontal"
+                    android:layout_width="0dp"
+                    android:layout_height="6dp"
+                    android:layout_marginHorizontal="10dp"
+                    android:layout_weight="1"
+                    android:max="100"
+                    android:progress="0"
+                    android:progressTint="@color/accent_amber" />
+
+                <TextView
+                    android:id="@+id/tvLiveEndTime"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text=""
+                    android:textColor="@color/text_secondary"
+                    android:textSize="13sp" />
+            </LinearLayout>
 
             <!-- Seekbar (shown for Archive / VOD) -->
             <LinearLayout
                 android:id="@+id/vodSeekContainer"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="6dp"
+                android:layout_marginTop="8dp"
                 android:gravity="center_vertical"
                 android:orientation="horizontal"
                 android:visibility="gone">
@@ -296,7 +447,7 @@
                     android:layout_height="wrap_content"
                     android:text="00:00"
                     android:textColor="@color/text_primary"
-                    android:textSize="12sp" />
+                    android:textSize="13sp" />
 
                 <SeekBar
                     android:id="@+id/seekBarPlayer"
@@ -313,246 +464,262 @@
                     android:layout_height="wrap_content"
                     android:text="00:00"
                     android:textColor="@color/text_secondary"
-                    android:textSize="12sp" />
+                    android:textSize="13sp" />
             </LinearLayout>
 
-            <!-- Action Buttons Row (all D-Pad focusable + touch friendly) -->
+            <!-- LARGE Action Buttons Row (Photo 1 & 6 fix: big, clear, spacious TV buttons!) -->
             <HorizontalScrollView
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="10dp"
+                android:layout_marginTop="12dp"
                 android:scrollbars="none">
 
                 <LinearLayout
+                    android:id="@+id/osdActionButtonsRow"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:gravity="center_vertical"
                     android:orientation="horizontal">
 
                     <androidx.appcompat.widget.AppCompatButton
+                        android:id="@+id/btnActionPlayPause"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginEnd="8dp"
+                        android:background="@drawable/bg_focus_button"
+                        android:minHeight="48dp"
+                        android:minWidth="0dp"
+                        android:paddingHorizontal="16dp"
+                        android:paddingVertical="10dp"
+                        android:text="⏸ Пауза"
+                        android:textAllCaps="false"
+                        android:textColor="@color/white"
+                        android:textSize="15sp" />
+
+                    <androidx.appcompat.widget.AppCompatButton
                         android:id="@+id/btnActionChannels"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:minHeight="38dp"
-                        android:paddingVertical="6dp"
-                        android:layout_marginEnd="6dp"
+                        android:layout_marginEnd="8dp"
                         android:background="@drawable/bg_focus_button"
+                        android:minHeight="48dp"
                         android:minWidth="0dp"
-                        android:paddingHorizontal="12dp"
-                        android:text="Каналы"
+                        android:paddingHorizontal="16dp"
+                        android:paddingVertical="10dp"
+                        android:text="📺 Каналы"
                         android:textAllCaps="false"
                         android:textColor="@color/white"
-                        android:textSize="13sp" />
+                        android:textSize="15sp" />
 
                     <androidx.appcompat.widget.AppCompatButton
                         android:id="@+id/btnActionEpg"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:minHeight="38dp"
-                        android:paddingVertical="6dp"
-                        android:layout_marginEnd="6dp"
+                        android:layout_marginEnd="8dp"
                         android:background="@drawable/bg_focus_button"
+                        android:minHeight="48dp"
                         android:minWidth="0dp"
-                        android:paddingHorizontal="12dp"
-                        android:text="EPG / Архив"
+                        android:paddingHorizontal="16dp"
+                        android:paddingVertical="10dp"
+                        android:text="📅 EPG / Архив"
                         android:textAllCaps="false"
                         android:textColor="@color/white"
-                        android:textSize="13sp" />
+                        android:textSize="15sp" />
+
+                    <androidx.appcompat.widget.AppCompatButton
+                        android:id="@+id/btnActionSplitEpg"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginEnd="8dp"
+                        android:background="@drawable/bg_focus_button"
+                        android:minHeight="48dp"
+                        android:minWidth="0dp"
+                        android:paddingHorizontal="16dp"
+                        android:paddingVertical="10dp"
+                        android:text="◫ Мини + EPG"
+                        android:textAllCaps="false"
+                        android:textColor="@color/accent_cyan"
+                        android:textSize="15sp" />
 
                     <androidx.appcompat.widget.AppCompatButton
                         android:id="@+id/btnActionRewind"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:minHeight="38dp"
-                        android:paddingVertical="6dp"
-                        android:layout_marginEnd="6dp"
+                        android:layout_marginEnd="8dp"
                         android:background="@drawable/bg_focus_button"
+                        android:minHeight="48dp"
                         android:minWidth="0dp"
-                        android:paddingHorizontal="12dp"
+                        android:paddingHorizontal="16dp"
+                        android:paddingVertical="10dp"
                         android:text="⏪ -10с"
                         android:textAllCaps="false"
                         android:textColor="@color/accent_amber"
-                        android:textSize="13sp" />
-
-                    <androidx.appcompat.widget.AppCompatButton
-                        android:id="@+id/btnActionPlayPause"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:minHeight="38dp"
-                        android:paddingVertical="6dp"
-                        android:layout_marginEnd="6dp"
-                        android:background="@drawable/bg_focus_button"
-                        android:minWidth="0dp"
-                        android:paddingHorizontal="12dp"
-                        android:text="Пауза"
-                        android:textAllCaps="false"
-                        android:textColor="@color/white"
-                        android:textSize="13sp" />
+                        android:textSize="15sp" />
 
                     <androidx.appcompat.widget.AppCompatButton
                         android:id="@+id/btnActionForward"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:minHeight="38dp"
-                        android:paddingVertical="6dp"
-                        android:layout_marginEnd="6dp"
+                        android:layout_marginEnd="8dp"
                         android:background="@drawable/bg_focus_button"
+                        android:minHeight="48dp"
                         android:minWidth="0dp"
-                        android:paddingHorizontal="12dp"
+                        android:paddingHorizontal="16dp"
+                        android:paddingVertical="10dp"
                         android:text="⏩ +10с"
                         android:textAllCaps="false"
                         android:textColor="@color/accent_amber"
-                        android:textSize="13sp" />
+                        android:textSize="15sp" />
 
                     <androidx.appcompat.widget.AppCompatButton
                         android:id="@+id/btnActionLiveNow"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:minHeight="38dp"
-                        android:paddingVertical="6dp"
-                        android:layout_marginEnd="6dp"
+                        android:layout_marginEnd="8dp"
                         android:background="@drawable/bg_badge_live"
+                        android:minHeight="48dp"
                         android:minWidth="0dp"
-                        android:paddingHorizontal="12dp"
+                        android:paddingHorizontal="16dp"
+                        android:paddingVertical="10dp"
                         android:text="● В эфир"
                         android:textAllCaps="false"
                         android:textColor="@color/white"
-                        android:textSize="13sp"
+                        android:textSize="15sp"
                         android:visibility="gone" />
 
                     <androidx.appcompat.widget.AppCompatButton
                         android:id="@+id/btnActionFavorite"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:minHeight="38dp"
-                        android:paddingVertical="6dp"
-                        android:layout_marginEnd="6dp"
+                        android:layout_marginEnd="8dp"
                         android:background="@drawable/bg_focus_button"
+                        android:minHeight="48dp"
                         android:minWidth="0dp"
-                        android:paddingHorizontal="12dp"
+                        android:paddingHorizontal="16dp"
+                        android:paddingVertical="10dp"
                         android:text="★ Избранное"
                         android:textAllCaps="false"
                         android:textColor="@color/white"
-                        android:textSize="13sp" />
+                        android:textSize="15sp" />
 
                     <androidx.appcompat.widget.AppCompatButton
                         android:id="@+id/btnActionAudio"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:minHeight="38dp"
-                        android:paddingVertical="6dp"
-                        android:layout_marginEnd="6dp"
+                        android:layout_marginEnd="8dp"
                         android:background="@drawable/bg_focus_button"
+                        android:minHeight="48dp"
                         android:minWidth="0dp"
-                        android:paddingHorizontal="12dp"
-                        android:text="Аудио"
+                        android:paddingHorizontal="16dp"
+                        android:paddingVertical="10dp"
+                        android:text="🔊 Аудио"
                         android:textAllCaps="false"
                         android:textColor="@color/white"
-                        android:textSize="13sp" />
+                        android:textSize="15sp" />
 
                     <androidx.appcompat.widget.AppCompatButton
                         android:id="@+id/btnActionSubtitles"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:minHeight="38dp"
-                        android:paddingVertical="6dp"
-                        android:layout_marginEnd="6dp"
+                        android:layout_marginEnd="8dp"
                         android:background="@drawable/bg_focus_button"
+                        android:minHeight="48dp"
                         android:minWidth="0dp"
-                        android:paddingHorizontal="12dp"
-                        android:text="Субтитры"
+                        android:paddingHorizontal="16dp"
+                        android:paddingVertical="10dp"
+                        android:text="💬 Субтитры"
                         android:textAllCaps="false"
                         android:textColor="@color/white"
-                        android:textSize="13sp" />
+                        android:textSize="15sp" />
 
                     <androidx.appcompat.widget.AppCompatButton
                         android:id="@+id/btnActionAspect"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:minHeight="38dp"
-                        android:paddingVertical="6dp"
-                        android:layout_marginEnd="6dp"
+                        android:layout_marginEnd="8dp"
                         android:background="@drawable/bg_focus_button"
+                        android:minHeight="48dp"
                         android:minWidth="0dp"
-                        android:paddingHorizontal="12dp"
-                        android:text="Масштаб"
+                        android:paddingHorizontal="16dp"
+                        android:paddingVertical="10dp"
+                        android:text="📐 Масштаб"
                         android:textAllCaps="false"
                         android:textColor="@color/white"
-                        android:textSize="13sp" />
+                        android:textSize="15sp" />
 
                     <androidx.appcompat.widget.AppCompatButton
                         android:id="@+id/btnActionEngine"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:minHeight="38dp"
-                        android:paddingVertical="6dp"
-                        android:layout_marginEnd="6dp"
+                        android:layout_marginEnd="8dp"
                         android:background="@drawable/bg_focus_button"
+                        android:minHeight="48dp"
                         android:minWidth="0dp"
-                        android:paddingHorizontal="12dp"
-                        android:text="Движок"
+                        android:paddingHorizontal="16dp"
+                        android:paddingVertical="10dp"
+                        android:text="⚡ Движок"
                         android:textAllCaps="false"
                         android:textColor="@color/white"
-                        android:textSize="13sp" />
+                        android:textSize="15sp" />
 
                     <androidx.appcompat.widget.AppCompatButton
                         android:id="@+id/btnActionSleep"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:minHeight="38dp"
-                        android:paddingVertical="6dp"
-                        android:layout_marginEnd="6dp"
+                        android:layout_marginEnd="8dp"
                         android:background="@drawable/bg_focus_button"
+                        android:minHeight="48dp"
                         android:minWidth="0dp"
-                        android:paddingHorizontal="12dp"
-                        android:text="Таймер сна"
+                        android:paddingHorizontal="16dp"
+                        android:paddingVertical="10dp"
+                        android:text="💤 Сон"
                         android:textAllCaps="false"
                         android:textColor="@color/white"
-                        android:textSize="13sp" />
+                        android:textSize="15sp" />
 
                     <androidx.appcompat.widget.AppCompatButton
                         android:id="@+id/btnActionPip"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:minHeight="38dp"
-                        android:paddingVertical="6dp"
-                        android:layout_marginEnd="6dp"
+                        android:layout_marginEnd="8dp"
                         android:background="@drawable/bg_focus_button"
+                        android:minHeight="48dp"
                         android:minWidth="0dp"
-                        android:paddingHorizontal="12dp"
+                        android:paddingHorizontal="16dp"
+                        android:paddingVertical="10dp"
                         android:text="PiP"
                         android:textAllCaps="false"
                         android:textColor="@color/white"
-                        android:textSize="13sp" />
+                        android:textSize="15sp" />
 
                     <androidx.appcompat.widget.AppCompatButton
                         android:id="@+id/btnActionLock"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:minHeight="38dp"
-                        android:paddingVertical="6dp"
-                        android:layout_marginEnd="6dp"
+                        android:layout_marginEnd="8dp"
                         android:background="@drawable/bg_focus_button"
+                        android:minHeight="48dp"
                         android:minWidth="0dp"
-                        android:paddingHorizontal="12dp"
+                        android:paddingHorizontal="16dp"
+                        android:paddingVertical="10dp"
                         android:text="🔒 Блок"
                         android:textAllCaps="false"
                         android:textColor="@color/white"
-                        android:textSize="13sp" />
+                        android:textSize="15sp" />
 
                     <androidx.appcompat.widget.AppCompatButton
                         android:id="@+id/btnActionSettings"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:minHeight="38dp"
-                        android:paddingVertical="6dp"
                         android:background="@drawable/bg_focus_button"
+                        android:minHeight="48dp"
                         android:minWidth="0dp"
-                        android:paddingHorizontal="12dp"
+                        android:paddingHorizontal="16dp"
+                        android:paddingVertical="10dp"
                         android:text="⚙ Настройки"
                         android:textAllCaps="false"
                         android:textColor="@color/white"
-                        android:textSize="13sp" />
+                        android:textSize="15sp" />
                 </LinearLayout>
             </HorizontalScrollView>
         </LinearLayout>
@@ -563,66 +730,158 @@
         android:id="@+id/btnUnlockScreen"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
-        android:minHeight="44dp"
-        android:paddingVertical="8dp"
         android:layout_gravity="top|start"
         android:layout_margin="20dp"
         android:background="@drawable/bg_osd_pill"
-        android:paddingHorizontal="16dp"
+        android:minHeight="46dp"
+        android:paddingHorizontal="18dp"
+        android:paddingVertical="10dp"
         android:text="🔓 Разблокировать"
         android:textAllCaps="false"
         android:textColor="@color/white"
         android:visibility="gone" />
 
-    <!-- LEFT DRAWER OVERLAY: Quick Channel Switcher over Live Video -->
+    <!-- PHOTO 2 & 9 OVERLAY: 3-Pane Live Channel/Folder/EPG Browser right over Live Video! -->
+    <!-- Press LEFT from channels -> Folders; Press RIGHT from any channel -> That channel's EPG & Archive! -->
     <LinearLayout
         android:id="@+id/drawerChannels"
-        android:layout_width="340dp"
+        android:layout_width="wrap_content"
         android:layout_height="match_parent"
         android:layout_gravity="start"
         android:background="@color/bg_overlay"
-        android:orientation="vertical"
-        android:padding="12dp"
+        android:orientation="horizontal"
         android:visibility="gone">
 
+        <!-- Pane 1: Folders / Categories (opens on DPAD_LEFT from channels!) -->
         <LinearLayout
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:gravity="center_vertical"
-            android:orientation="horizontal"
-            android:paddingBottom="8dp">
+            android:id="@+id/panelDrawerFolders"
+            android:layout_width="220dp"
+            android:layout_height="match_parent"
+            android:background="@color/bg_rail"
+            android:orientation="vertical"
+            android:padding="10dp"
+            android:visibility="gone">
 
             <TextView
-                android:id="@+id/tvDrawerChannelsTitle"
-                android:layout_width="0dp"
+                android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_weight="1"
-                android:text="Каналы"
-                android:textColor="@color/accent_cyan"
-                android:textSize="18sp"
+                android:paddingBottom="8dp"
+                android:text="📁 Папки (Вправо →)"
+                android:textColor="@color/accent_amber"
+                android:textSize="16sp"
                 android:textStyle="bold" />
 
-            <ImageButton
-                android:id="@+id/btnCloseDrawerChannels"
-                android:layout_width="36dp"
-                android:layout_height="36dp"
-                android:background="@drawable/bg_focus_row"
-                android:contentDescription="Закрыть"
-                android:src="@drawable/ic_close"
-                android:tint="@color/text_secondary" />
+            <androidx.recyclerview.widget.RecyclerView
+                android:id="@+id/rvDrawerFolders"
+                android:layout_width="match_parent"
+                android:layout_height="0dp"
+                android:layout_weight="1" />
         </LinearLayout>
 
-        <androidx.recyclerview.widget.RecyclerView
-            android:id="@+id/rvDrawerChannels"
-            android:layout_width="match_parent"
-            android:layout_height="0dp"
-            android:layout_weight="1" />
+        <!-- Pane 2: Channels of active folder (shows live EPG of every other channel!) -->
+        <LinearLayout
+            android:id="@+id/panelDrawerChannels"
+            android:layout_width="340dp"
+            android:layout_height="match_parent"
+            android:orientation="vertical"
+            android:padding="12dp">
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:gravity="center_vertical"
+                android:orientation="horizontal"
+                android:paddingBottom="4dp">
+
+                <TextView
+                    android:id="@+id/tvDrawerChannelsTitle"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:ellipsize="end"
+                    android:maxLines="1"
+                    android:text="Каналы"
+                    android:textColor="@color/accent_cyan"
+                    android:textSize="17sp"
+                    android:textStyle="bold" />
+
+                <ImageButton
+                    android:id="@+id/btnCloseDrawerChannels"
+                    android:layout_width="38dp"
+                    android:layout_height="38dp"
+                    android:background="@drawable/bg_focus_row"
+                    android:contentDescription="Закрыть"
+                    android:src="@drawable/ic_close"
+                    android:tint="@color/text_secondary" />
+            </LinearLayout>
+
+            <TextView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:paddingBottom="6dp"
+                android:text="◀ Влево — папки   •   Вправо — EPG канала ▶"
+                android:textColor="@color/text_muted"
+                android:textSize="11sp" />
+
+            <androidx.recyclerview.widget.RecyclerView
+                android:id="@+id/rvDrawerChannels"
+                android:layout_width="match_parent"
+                android:layout_height="0dp"
+                android:layout_weight="1" />
+        </LinearLayout>
+
+        <!-- Pane 3: Highlighted Channel's EPG & Archive (opens on DPAD_RIGHT from ANY channel!) -->
+        <LinearLayout
+            android:id="@+id/panelDrawerPreviewEpg"
+            android:layout_width="340dp"
+            android:layout_height="match_parent"
+            android:background="@color/bg_surface"
+            android:orientation="vertical"
+            android:padding="12dp"
+            android:visibility="gone">
+
+            <TextView
+                android:id="@+id/tvPreviewDrawerEpgTitle"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:ellipsize="end"
+                android:maxLines="1"
+                android:paddingBottom="4dp"
+                android:text="EPG канала"
+                android:textColor="@color/accent_amber"
+                android:textSize="16sp"
+                android:textStyle="bold" />
+
+            <TextView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:paddingBottom="8dp"
+                android:text="◀ Влево — обратно к каналам • OK — смотреть"
+                android:textColor="@color/text_muted"
+                android:textSize="11sp" />
+
+            <androidx.recyclerview.widget.RecyclerView
+                android:id="@+id/rvPreviewDrawerEpg"
+                android:layout_width="match_parent"
+                android:layout_height="0dp"
+                android:layout_weight="1" />
+
+            <TextView
+                android:id="@+id/tvPreviewDrawerEpgEmpty"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:gravity="center"
+                android:padding="18dp"
+                android:text="Нет телепрограммы для этого канала"
+                android:textColor="@color/text_secondary"
+                android:visibility="gone" />
+        </LinearLayout>
     </LinearLayout>
 
-    <!-- RIGHT DRAWER OVERLAY: Channel EPG & Archive over Live Video -->
+    <!-- RIGHT DRAWER OVERLAY: Current Channel EPG & Archive over Live Video -->
     <LinearLayout
         android:id="@+id/drawerEpg"
-        android:layout_width="360dp"
+        android:layout_width="380dp"
         android:layout_height="match_parent"
         android:layout_gravity="end"
         android:background="@color/bg_overlay"
@@ -642,6 +901,8 @@
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"
                 android:layout_weight="1"
+                android:ellipsize="end"
+                android:maxLines="1"
                 android:text="Телепрограмма и Архив"
                 android:textColor="@color/accent_cyan"
                 android:textSize="17sp"
@@ -651,12 +912,12 @@
                 android:id="@+id/btnReturnToLive"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:minHeight="34dp"
-                android:paddingVertical="4dp"
                 android:layout_marginEnd="6dp"
                 android:background="@drawable/bg_badge_live"
+                android:minHeight="36dp"
                 android:minWidth="0dp"
-                android:paddingHorizontal="10dp"
+                android:paddingHorizontal="12dp"
+                android:paddingVertical="6dp"
                 android:text="● Эфир"
                 android:textAllCaps="false"
                 android:textColor="@color/white"
@@ -665,8 +926,8 @@
 
             <ImageButton
                 android:id="@+id/btnCloseDrawerEpg"
-                android:layout_width="36dp"
-                android:layout_height="36dp"
+                android:layout_width="38dp"
+                android:layout_height="38dp"
                 android:background="@drawable/bg_focus_row"
                 android:contentDescription="Закрыть"
                 android:src="@drawable/ic_close"
@@ -677,34 +938,36 @@
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-                        android:minHeight="38dp"
-                        android:paddingVertical="6dp"
             android:layout_marginBottom="8dp"
             android:orientation="horizontal">
 
             <androidx.appcompat.widget.AppCompatButton
                 android:id="@+id/btnDrawerTabLive"
                 android:layout_width="0dp"
-                android:layout_height="match_parent"
+                android:layout_height="wrap_content"
                 android:layout_marginEnd="4dp"
                 android:layout_weight="1"
                 android:background="@drawable/bg_focus_button"
+                android:minHeight="42dp"
+                android:paddingVertical="8dp"
                 android:text="Прямой эфир"
                 android:textAllCaps="false"
                 android:textColor="@color/accent_emerald"
-                android:textSize="13sp" />
+                android:textSize="14sp" />
 
             <androidx.appcompat.widget.AppCompatButton
                 android:id="@+id/btnDrawerTabArchive"
                 android:layout_width="0dp"
-                android:layout_height="match_parent"
+                android:layout_height="wrap_content"
                 android:layout_marginStart="4dp"
                 android:layout_weight="1"
                 android:background="@drawable/bg_focus_button"
+                android:minHeight="42dp"
+                android:paddingVertical="8dp"
                 android:text="↺ Архив"
                 android:textAllCaps="false"
                 android:textColor="@color/accent_amber"
-                android:textSize="13sp" />
+                android:textSize="14sp" />
         </LinearLayout>
 
         <androidx.recyclerview.widget.RecyclerView
@@ -719,7 +982,7 @@
             android:layout_height="wrap_content"
             android:gravity="center"
             android:padding="20dp"
-            android:text="Телепрограмма для этого канала не загружена.\nДобавьте EPG (XMLTV) в Плейлистах или Настройках."
+            android:text="Телепрограмма для этого канала не загружена.\nДобавьте EPG (XMLTV) в Настройках → Телепрограмма."
             android:textColor="@color/text_secondary"
             android:textSize="13sp"
             android:visibility="gone" />

@@ -190,6 +190,56 @@ class EpgDatabase(context: Context) : SQLiteOpenHelper(context, "epg_cache.db", 
         return result
     }
 
+    fun searchPrograms(
+        query: String,
+        fromMs: Long,
+        toMs: Long,
+        limit: Int = 120
+    ): List<EpgProgram> {
+        val q = query.trim()
+        if (q.length < 2) return emptyList()
+        val like = "%$q%"
+        val result = mutableListOf<EpgProgram>()
+        val db = readableDatabase
+        db.rawQuery(
+            """
+            SELECT channel_key, title, description, category, start_ms, end_ms
+            FROM epg_programs
+            WHERE end_ms > ? AND start_ms < ?
+              AND (LOWER(title) LIKE LOWER(?) OR LOWER(description) LIKE LOWER(?))
+            ORDER BY start_ms ASC
+            LIMIT ?
+            """.trimIndent(),
+            arrayOf(fromMs.toString(), toMs.toString(), like, like, limit.toString())
+        ).use { c ->
+            while (c.moveToNext()) {
+                result.add(
+                    EpgProgram(
+                        channelKey = c.getString(0),
+                        title = c.getString(1),
+                        description = c.getString(2).orEmpty(),
+                        category = c.getString(3).orEmpty(),
+                        startTimeMs = c.getLong(4),
+                        endTimeMs = c.getLong(5)
+                    )
+                )
+            }
+        }
+        return result
+    }
+
+    fun getAliasesReverseMap(): Map<String, Set<String>> {
+        val map = HashMap<String, MutableSet<String>>()
+        readableDatabase.rawQuery("SELECT alias_key, channel_key FROM epg_channel_alias", null).use { c ->
+            while (c.moveToNext()) {
+                val alias = c.getString(0)
+                val chKey = c.getString(1)
+                map.getOrPut(chKey) { HashSet() }.add(alias)
+            }
+        }
+        return map
+    }
+
     fun pruneOldPrograms(olderThanMs: Long) {
         writableDatabase.delete("epg_programs", "end_ms < ?", arrayOf(olderThanMs.toString()))
     }

@@ -1,0 +1,263 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/tilesMainRoot"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="@color/bg_primary"
+    android:orientation="vertical">
+
+    <!-- Top Header Bar (Photos 7 & 8 style: clean title/back + large focusable icon actions) -->
+    <LinearLayout
+        android:id="@+id/tilesTopBar"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:background="@color/bg_surface"
+        android:gravity="center_vertical"
+        android:minHeight="58dp"
+        android:orientation="horizontal"
+        android:paddingHorizontal="12dp"
+        android:paddingVertical="8dp">
+
+        <ImageButton
+            android:id="@+id/btnTilesBack"
+            android:layout_width="46dp"
+            android:layout_height="46dp"
+            android:layout_marginEnd="6dp"
+            android:background="@drawable/bg_focus_row"
+            android:contentDescription="Назад к папкам"
+            android:padding="10dp"
+            android:src="@drawable/ic_back"
+            android:tint="@color/text_primary"
+            android:visibility="gone" />
+
+        <ImageView
+            android:id="@+id/ivTilesLogo"
+            android:layout_width="34dp"
+            android:layout_height="34dp"
+            android:layout_marginEnd="10dp"
+            android:contentDescription="@string/app_name"
+            android:src="@drawable/ic_launcher_foreground" />
+
+        <TextView
+            android:id="@+id/tvTilesTitle"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:ellipsize="end"
+            android:maxLines="1"
+            android:text="@string/app_name"
+            android:textColor="@color/text_primary"
+            android:textSize="20sp"
+            android:textStyle="bold" />
+
+        <ImageButton
+            android:id="@+id/btnTilesSearch"
+            android:layout_width="46dp"
+            android:layout_height="46dp"
+            android:background="@drawable/bg_focus_row"
+            android:contentDescription="Поиск по каналам и эфиру"
+            android:padding="10dp"
+            android:src="@drawable/ic_search"
+            android:tint="@color/text_primary" />
+
+        <ImageButton
+            android:id="@+id/btnTilesEpg"
+            android:layout_width="46dp"
+            android:layout_height="46dp"
+            android:background="@drawable/bg_focus_row"
+            android:contentDescription="Телепрограмма"
+            android:padding="10dp"
+            android:src="@drawable/ic_epg"
+            android:tint="@color/text_primary" />
+
+        <ImageButton
+            android:id="@+id/btnTilesSort"
+            android:layout_width="46dp"
+            android:layout_height="46dp"
+            android:background="@drawable/bg_focus_row"
+            android:contentDescription="Сортировка"
+            android:padding="10dp"
+            android:src="@drawable/ic_sort"
+            android:tint="@color/text_primary" />
+
+        <ImageButton
+            android:id="@+id/btnTilesViewToggle"
+            android:layout_width="46dp"
+            android:layout_height="46dp"
+            android:background="@drawable/bg_focus_row"
+            android:contentDescription="Вид (Плитки / Список / Компактный)"
+            android:padding="10dp"
+            android:src="@drawable/ic_view_grid"
+            android:tint="@color/text_primary" />
+
+        <ImageButton
+            android:id="@+id/btnTilesRefresh"
+            android:layout_width="46dp"
+            android:layout_height="46dp"
+            android:background="@drawable/bg_focus_row"
+            android:contentDescription="Обновить плейлист и EPG"
+            android:padding="10dp"
+            android:src="@drawable/ic_refresh"
+            android:tint="@color/text_primary" />
+
+        <ImageButton
+            android:id="@+id/btnTilesSettings"
+            android:layout_width="46dp"
+            android:layout_height="46dp"
+            android:background="@drawable/bg_focus_row"
+            android:contentDescription="Настройки"
+            android:padding="10dp"
+            android:src="@drawable/ic_settings"
+            android:tint="@color/text_primary" />
+    </LinearLayout>
+
+    <!-- Active Playlist Banner Bar (like Photo 8) -->
+    <LinearLayout
+        android:id="@+id/tilesPlaylistBar"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:background="@drawable/bg_focus_row"
+        android:clickable="true"
+        android:focusable="true"
+        android:gravity="center_vertical"
+        android:orientation="horizontal"
+        android:paddingHorizontal="16dp"
+        android:paddingVertical="10dp">
+
+        <LinearLayout
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:orientation="vertical">
+
+            <TextView
+                android:id="@+id/tvTilesPlaylistName"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:ellipsize="end"
+                android:maxLines="1"
+                android:text="Все плейлисты ▾"
+                android:textColor="@color/text_primary"
+                android:textSize="16sp"
+                android:textStyle="bold" />
+
+            <TextView
+                android:id="@+id/tvTilesPlaylistSub"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:ellipsize="middle"
+                android:maxLines="1"
+                android:text="Нажмите для переключения плейлиста или добавления нового"
+                android:textColor="@color/text_secondary"
+                android:textSize="12sp" />
+        </LinearLayout>
+
+        <androidx.appcompat.widget.AppCompatButton
+            android:id="@+id/btnTilesFreeParser"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="8dp"
+            android:background="@drawable/bg_focus_button"
+            android:minHeight="38dp"
+            android:paddingHorizontal="12dp"
+            android:paddingVertical="6dp"
+            android:text="🔍 Парсер M3U"
+            android:textAllCaps="false"
+            android:textColor="@color/accent_emerald"
+            android:textSize="13sp" />
+
+        <androidx.appcompat.widget.AppCompatButton
+            android:id="@+id/btnTilesModeSwitch"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="6dp"
+            android:background="@drawable/bg_focus_button"
+            android:minHeight="38dp"
+            android:paddingHorizontal="12dp"
+            android:paddingVertical="6dp"
+            android:text="📺 ТВ"
+            android:textAllCaps="false"
+            android:textColor="@color/accent_cyan"
+            android:textSize="13sp" />
+    </LinearLayout>
+
+    <ProgressBar
+        android:id="@+id/tilesLoadingBar"
+        style="?android:attr/progressBarStyleHorizontal"
+        android:layout_width="match_parent"
+        android:layout_height="4dp"
+        android:indeterminate="true"
+        android:visibility="gone" />
+
+    <!-- Main Body: Folder Tiles Grid OR Selected Folder Channels Grid/List -->
+    <FrameLayout
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_weight="1">
+
+        <!-- View A: Folders Grid (Photo 8) -->
+        <androidx.recyclerview.widget.RecyclerView
+            android:id="@+id/rvFolderTiles"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:clipToPadding="false"
+            android:padding="8dp" />
+
+        <!-- View B: Channels Grid/List inside selected folder (Photo 7) -->
+        <androidx.recyclerview.widget.RecyclerView
+            android:id="@+id/rvTileChannels"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:clipToPadding="false"
+            android:padding="8dp"
+            android:visibility="gone" />
+
+        <!-- Empty state -->
+        <LinearLayout
+            android:id="@+id/tilesEmptyState"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:gravity="center"
+            android:orientation="vertical"
+            android:padding="24dp"
+            android:visibility="gone">
+
+            <TextView
+                android:id="@+id/tvTilesEmptyTitle"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:gravity="center"
+                android:text="Нет каналов"
+                android:textColor="@color/text_primary"
+                android:textSize="18sp"
+                android:textStyle="bold" />
+
+            <androidx.appcompat.widget.AppCompatButton
+                android:id="@+id/btnTilesEmptyAdd"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="14dp"
+                android:background="@drawable/bg_focus_button"
+                android:minHeight="48dp"
+                android:paddingHorizontal="22dp"
+                android:paddingVertical="10dp"
+                android:text="+ Добавить плейлист"
+                android:textAllCaps="false"
+                android:textColor="@color/text_primary" />
+
+            <androidx.appcompat.widget.AppCompatButton
+                android:id="@+id/btnTilesEmptyParser"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="10dp"
+                android:background="@drawable/bg_focus_button"
+                android:minHeight="46dp"
+                android:paddingHorizontal="20dp"
+                android:paddingVertical="10dp"
+                android:text="🔍 Парсер и поиск бесплатных M3U"
+                android:textAllCaps="false"
+                android:textColor="@color/accent_emerald" />
+        </LinearLayout>
+    </FrameLayout>
+
+</LinearLayout>
