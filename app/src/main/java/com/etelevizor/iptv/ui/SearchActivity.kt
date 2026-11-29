@@ -219,7 +219,7 @@ class SearchActivity : BaseActivity() {
                     val nowNext = app.repository.getNowNextCached(ch)
                     h.tvEpg.text = nowNext.current?.title ?: ch.group
                     if (ch.logoUrl.isNotBlank()) {
-                        Glide.with(h.ivLogo).load(ch.logoUrl).placeholder(R.drawable.ic_channel_placeholder).into(h.ivLogo)
+                        Glide.with(h.ivLogo).load(ch.logoUrl).override(128, 128).dontAnimate().placeholder(R.drawable.ic_channel_placeholder).into(h.ivLogo)
                     } else {
                         h.ivLogo.setImageResource(R.drawable.ic_channel_placeholder)
                     }
@@ -255,7 +255,7 @@ class SearchActivity : BaseActivity() {
                         }
                     }
                     if (hit.channel.logoUrl.isNotBlank()) {
-                        Glide.with(h.ivLogo).load(hit.channel.logoUrl).placeholder(R.drawable.ic_channel_placeholder).into(h.ivLogo)
+                        Glide.with(h.ivLogo).load(hit.channel.logoUrl).override(128, 128).dontAnimate().placeholder(R.drawable.ic_channel_placeholder).into(h.ivLogo)
                     } else {
                         h.ivLogo.setImageResource(R.drawable.ic_channel_placeholder)
                     }

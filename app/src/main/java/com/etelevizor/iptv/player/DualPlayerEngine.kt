@@ -23,16 +23,17 @@ import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
+import com.etelevizor.iptv.ETelevizorApp
 import com.etelevizor.iptv.data.AppPreferences
 import com.etelevizor.iptv.model.AspectRatioMode
 import com.etelevizor.iptv.model.PlayerEngineType
 import com.etelevizor.iptv.model.StreamStats
 import com.etelevizor.iptv.model.TrackOption
-import okhttp3.OkHttpClient
 import org.videolan.libvlc.LibVLC
 import org.videolan.libvlc.Media
 import org.videolan.libvlc.MediaPlayer
 import org.videolan.libvlc.util.VLCVideoLayout
+import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 
 interface DualPlayerListener {
@@ -53,8 +54,11 @@ class DualPlayerEngine(
     private val listener: DualPlayerListener
 ) {
     private val mainHandler = Handler(Looper.getMainLooper())
+    private val vlcReleaseExecutor = Executors.newSingleThreadExecutor()
 
     private var exoPlayer: ExoPlayer? = null
+    private var exoConfiguredUa: String = ""
+    private var exoConfiguredReferer: String = ""
     private var libVLC: LibVLC? = null
     private var vlcPlayer: MediaPlayer? = null
 
@@ -121,127 +125,160 @@ class DualPlayerEngine(
 
     private fun startWithEngine(engine: PlayerEngineType, resumeMs: Long) {
         if (isReleased || currentUrl.isBlank()) return
-        stopInternal()
         activeEngine = engine
         listener.onEngineChanged(engine)
         listener.onBuffering(true)
 
         when (engine) {
-            PlayerEngineType.EXOPLAYER -> startExoPlayer(resumeMs)
-            PlayerEngineType.LIBVLC -> startLibVlc(resumeMs)
-            PlayerEngineType.EXTERNAL -> openInExternalPlayer(context, currentUrl, "")
+            PlayerEngineType.EXOPLAYER -> {
+                stopVlcAsync()
+                startExoPlayer(resumeMs)
+            }
+            PlayerEngineType.LIBVLC -> {
+                stopExoInternal()
+                stopVlcAsync()
+                startLibVlc(resumeMs)
+            }
+            PlayerEngineType.EXTERNAL -> {
+                stopInternal()
+                openInExternalPlayer(context, currentUrl, "")
+            }
         }
     }
 
-    // ==================== EXOPLAYER (MEDIA3) ====================
+    // ==================== EXOPLAYER (MEDIA3) — REUSES SINGLE INSTANCE FOR FAST, CRASH-FREE ZAPPING ====================
     private fun startExoPlayer(resumeMs: Long) {
         vlcVideoLayout.visibility = View.GONE
         exoPlayerView.visibility = View.VISIBLE
 
-        val timeoutSec = prefs.connectionTimeoutSec.coerceIn(5, 60).toLong()
-        val headers = HashMap<String, String>()
-        headers["User-Agent"] = currentUserAgent
-        if (currentReferer.isNotBlank()) headers["Referer"] = currentReferer
+        val canReuse = exoPlayer != null &&
+            exoConfiguredUa == currentUserAgent &&
+            exoConfiguredReferer == currentReferer
 
-        val client = OkHttpClient.Builder()
-            .connectTimeout(timeoutSec, TimeUnit.SECONDS)
-            .readTimeout(timeoutSec * 2, TimeUnit.SECONDS)
-            .followRedirects(true)
-            .followSslRedirects(true)
-            .build()
-
-        val okFactory = OkHttpDataSource.Factory(client)
-            .setUserAgent(currentUserAgent)
-            .setDefaultRequestProperties(headers)
-
-        val bufMs = prefs.networkBufferMs.coerceIn(500, 15000)
-        val loadControl = DefaultLoadControl.Builder()
-            .setBufferDurationsMs(
-                bufMs,
-                (bufMs * 4).coerceAtLeast(15000),
-                (bufMs / 2).coerceAtLeast(500),
-                bufMs.coerceAtLeast(1000)
-            )
-            .build()
-
-        val renderersFactory = DefaultRenderersFactory(context).apply {
-            setEnableDecoderFallback(true)
-            val extMode = if (prefs.hwAcceleration == "software") {
-                DefaultRenderersFactory.EXTENSION_RENDERER_MODE_PREFER
-            } else {
-                DefaultRenderersFactory.EXTENSION_RENDERER_MODE_ON
+        val player: ExoPlayer = if (canReuse) {
+            exoPlayer!!.also {
+                it.stop()
+                it.clearMediaItems()
             }
-            setExtensionRendererMode(extMode)
-        }
+        } else {
+            stopExoInternal()
+            val timeoutSec = prefs.connectionTimeoutSec.coerceIn(5, 60).toLong()
+            val headers = HashMap<String, String>()
+            headers["User-Agent"] = currentUserAgent
+            if (currentReferer.isNotBlank()) headers["Referer"] = currentReferer
 
-        val player = ExoPlayer.Builder(context, renderersFactory)
-            .setMediaSourceFactory(DefaultMediaSourceFactory(okFactory))
-            .setLoadControl(loadControl)
-            .build()
+            // Share OkHttp connection & thread pool (prevents thread leaks on rapid zapping!)
+            val client = ETelevizorApp.instance.httpClient.newBuilder()
+                .connectTimeout(timeoutSec, TimeUnit.SECONDS)
+                .readTimeout(timeoutSec * 2, TimeUnit.SECONDS)
+                .build()
 
-        // Preferred audio & subtitle language
-        val trackParams = player.trackSelectionParameters.buildUpon()
-        when (prefs.preferredAudioLang) {
-            "ru" -> trackParams.setPreferredAudioLanguages("ru", "rus")
-            "en" -> trackParams.setPreferredAudioLanguages("en", "eng")
-        }
-        when (prefs.preferredSubtitleLang) {
-            "off" -> trackParams.setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true)
-            "ru" -> {
-                trackParams.setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false)
-                trackParams.setPreferredTextLanguages("ru", "rus")
+            val okFactory = OkHttpDataSource.Factory(client)
+                .setUserAgent(currentUserAgent)
+                .setDefaultRequestProperties(headers)
+
+            val bufMs = prefs.networkBufferMs.coerceIn(500, 12000)
+            val loadControl = DefaultLoadControl.Builder()
+                .setBufferDurationsMs(
+                    bufMs,
+                    (bufMs * 3).coerceIn(10000, 20000),
+                    (bufMs / 2).coerceAtLeast(500),
+                    bufMs.coerceAtLeast(1000)
+                )
+                .setTargetBufferBytes(16 * 1024 * 1024) // 16 MB RAM cap for 1-2 GB TV boxes!
+                .setPrioritizeTimeOverSizeThresholds(false)
+                .build()
+
+            val renderersFactory = DefaultRenderersFactory(context).apply {
+                setEnableDecoderFallback(true)
+                val extMode = if (prefs.hwAcceleration == "software") {
+                    DefaultRenderersFactory.EXTENSION_RENDERER_MODE_PREFER
+                } else {
+                    DefaultRenderersFactory.EXTENSION_RENDERER_MODE_ON
+                }
+                setExtensionRendererMode(extMode)
             }
-            "en" -> {
-                trackParams.setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false)
-                trackParams.setPreferredTextLanguages("en", "eng")
-            }
-        }
-        player.trackSelectionParameters = trackParams.build()
 
-        player.addListener(object : Player.Listener {
-            override fun onPlaybackStateChanged(playbackState: Int) {
-                when (playbackState) {
-                    Player.STATE_BUFFERING -> listener.onBuffering(true)
-                    Player.STATE_READY -> {
-                        retryCount = 0
-                        listener.onBuffering(false)
-                        emitExoStats(player)
-                    }
-                    Player.STATE_ENDED -> {
-                        listener.onBuffering(false)
-                        listener.onPlaybackEnded()
-                    }
-                    else -> Unit
+            val created = ExoPlayer.Builder(context, renderersFactory)
+                .setMediaSourceFactory(DefaultMediaSourceFactory(okFactory))
+                .setLoadControl(loadControl)
+                .build()
+
+            // Preferred audio & subtitle language
+            val trackParams = created.trackSelectionParameters.buildUpon()
+            when (prefs.preferredAudioLang) {
+                "ru" -> trackParams.setPreferredAudioLanguages("ru", "rus")
+                "en" -> trackParams.setPreferredAudioLanguages("en", "eng")
+            }
+            when (prefs.preferredSubtitleLang) {
+                "off" -> trackParams.setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true)
+                "ru" -> {
+                    trackParams.setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false)
+                    trackParams.setPreferredTextLanguages("ru", "rus")
+                }
+                "en" -> {
+                    trackParams.setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false)
+                    trackParams.setPreferredTextLanguages("en", "eng")
                 }
             }
+            created.trackSelectionParameters = trackParams.build()
 
-            override fun onIsPlayingChanged(isPlaying: Boolean) {
-                listener.onPlayingChanged(isPlaying)
-            }
+            created.addListener(object : Player.Listener {
+                override fun onPlaybackStateChanged(playbackState: Int) {
+                    if (isReleased || exoPlayer !== created) return
+                    when (playbackState) {
+                        Player.STATE_BUFFERING -> listener.onBuffering(true)
+                        Player.STATE_READY -> {
+                            retryCount = 0
+                            listener.onBuffering(false)
+                            emitExoStats(created)
+                        }
+                        Player.STATE_ENDED -> {
+                            listener.onBuffering(false)
+                            listener.onPlaybackEnded()
+                        }
+                        else -> Unit
+                    }
+                }
 
-            override fun onVideoSizeChanged(videoSize: VideoSize) {
-                emitExoStats(player)
-            }
+                override fun onIsPlayingChanged(isPlaying: Boolean) {
+                    if (!isReleased && exoPlayer === created) listener.onPlayingChanged(isPlaying)
+                }
 
-            override fun onTracksChanged(tracks: Tracks) {
-                emitExoStats(player)
-            }
+                override fun onVideoSizeChanged(videoSize: VideoSize) {
+                    if (!isReleased && exoPlayer === created) emitExoStats(created)
+                }
 
-            override fun onPlayerError(error: PlaybackException) {
-                handlePlaybackFailure(error.localizedMessage ?: "Ошибка потока ExoPlayer")
-            }
-        })
+                override fun onTracksChanged(tracks: Tracks) {
+                    if (!isReleased && exoPlayer === created) emitExoStats(created)
+                }
 
-        exoPlayer = player
-        exoPlayerView.player = player
+                override fun onPlayerError(error: PlaybackException) {
+                    if (!isReleased && exoPlayer === created) {
+                        handlePlaybackFailure(error.localizedMessage ?: "Ошибка потока ExoPlayer")
+                    }
+                }
+            })
+
+            exoPlayer = created
+            exoConfiguredUa = currentUserAgent
+            exoConfiguredReferer = currentReferer
+            exoPlayerView.player = created
+            created
+        }
+
         applyAspectRatio(currentAspectRatio)
 
-        val mediaItem = MediaItem.fromUri(Uri.parse(currentUrl))
-        player.setMediaItem(mediaItem)
-        player.prepare()
-        if (resumeMs > 0L) player.seekTo(resumeMs)
-        if (currentSpeed != 1.0f) player.playbackParameters = PlaybackParameters(currentSpeed)
-        player.playWhenReady = true
+        try {
+            val mediaItem = MediaItem.fromUri(Uri.parse(currentUrl))
+            player.setMediaItem(mediaItem)
+            player.prepare()
+            if (resumeMs > 0L) player.seekTo(resumeMs)
+            if (currentSpeed != 1.0f) player.playbackParameters = PlaybackParameters(currentSpeed)
+            player.playWhenReady = true
+        } catch (t: Throwable) {
+            handlePlaybackFailure(t.localizedMessage ?: "Ошибка запуска потока")
+        }
     }
 
     private fun emitExoStats(player: ExoPlayer) {
@@ -264,11 +301,10 @@ class DualPlayerEngine(
         vlcVideoLayout.visibility = View.VISIBLE
 
         val args = arrayListOf(
-            "--network-caching=${prefs.networkBufferMs.coerceIn(500, 15000)}",
-            "--live-caching=${prefs.networkBufferMs.coerceIn(500, 15000)}",
+            "--network-caching=${prefs.networkBufferMs.coerceIn(500, 12000)}",
+            "--live-caching=${prefs.networkBufferMs.coerceIn(500, 12000)}",
             "--http-reconnect",
-            "--no-drop-late-frames",
-            "--no-skip-frames",
+            "--avcodec-threads=2",
             "--http-user-agent=$currentUserAgent"
         )
         if (prefs.deinterlace) {
@@ -282,66 +318,70 @@ class DualPlayerEngine(
             args.add("--avcodec-hw=none")
         }
 
-        val vlc = LibVLC(context, args)
-        val mp = MediaPlayer(vlc)
-        mp.attachViews(vlcVideoLayout, null, true, false)
+        try {
+            val vlc = LibVLC(context, args)
+            val mp = MediaPlayer(vlc)
+            mp.attachViews(vlcVideoLayout, null, true, false)
 
-        mp.setEventListener { event ->
-            mainHandler.post {
-                if (isReleased || vlcPlayer !== mp) return@post
-                when (event.type) {
-                    MediaPlayer.Event.Buffering -> {
-                        listener.onBuffering(event.buffering < 99.5f)
-                    }
-                    MediaPlayer.Event.Playing -> {
-                        retryCount = 0
-                        listener.onBuffering(false)
-                        listener.onPlayingChanged(true)
-                        if (prefs.softwareVolumeBoost > 100) {
-                            mp.setVolume(prefs.softwareVolumeBoost)
+            mp.setEventListener { event ->
+                mainHandler.post {
+                    if (isReleased || vlcPlayer !== mp) return@post
+                    when (event.type) {
+                        MediaPlayer.Event.Buffering -> {
+                            listener.onBuffering(event.buffering < 99.5f)
                         }
-                        emitVlcStats(mp)
-                    }
-                    MediaPlayer.Event.Paused -> {
-                        listener.onPlayingChanged(false)
-                    }
-                    MediaPlayer.Event.EndReached -> {
-                        listener.onBuffering(false)
-                        listener.onPlaybackEnded()
-                    }
-                    MediaPlayer.Event.EncounteredError -> {
-                        handlePlaybackFailure("Ошибка воспроизведения LibVLC")
-                    }
-                    MediaPlayer.Event.Vout -> {
-                        emitVlcStats(mp)
+                        MediaPlayer.Event.Playing -> {
+                            retryCount = 0
+                            listener.onBuffering(false)
+                            listener.onPlayingChanged(true)
+                            if (prefs.softwareVolumeBoost > 100) {
+                                mp.setVolume(prefs.softwareVolumeBoost)
+                            }
+                            emitVlcStats(mp)
+                        }
+                        MediaPlayer.Event.Paused -> {
+                            listener.onPlayingChanged(false)
+                        }
+                        MediaPlayer.Event.EndReached -> {
+                            listener.onBuffering(false)
+                            listener.onPlaybackEnded()
+                        }
+                        MediaPlayer.Event.EncounteredError -> {
+                            handlePlaybackFailure("Ошибка воспроизведения LibVLC")
+                        }
+                        MediaPlayer.Event.Vout -> {
+                            emitVlcStats(mp)
+                        }
                     }
                 }
             }
-        }
 
-        val media = Media(vlc, Uri.parse(currentUrl)).apply {
-            when (prefs.hwAcceleration) {
-                "software" -> setHWDecoderEnabled(false, false)
-                "decoding" -> setHWDecoderEnabled(true, false)
-                else -> setHWDecoderEnabled(true, true)
+            val media = Media(vlc, Uri.parse(currentUrl)).apply {
+                when (prefs.hwAcceleration) {
+                    "software" -> setHWDecoderEnabled(false, false)
+                    "decoding" -> setHWDecoderEnabled(true, false)
+                    else -> setHWDecoderEnabled(true, true)
+                }
+                addOption(":network-caching=${prefs.networkBufferMs.coerceIn(500, 12000)}")
+                addOption(":http-user-agent=$currentUserAgent")
+                if (currentReferer.isNotBlank()) {
+                    addOption(":http-referrer=$currentReferer")
+                }
+                if (resumeMs > 1000L) {
+                    addOption(":start-time=${resumeMs / 1000L}")
+                }
             }
-            addOption(":network-caching=${prefs.networkBufferMs}")
-            addOption(":http-user-agent=$currentUserAgent")
-            if (currentReferer.isNotBlank()) {
-                addOption(":http-referrer=$currentReferer")
-            }
-            if (resumeMs > 1000L) {
-                addOption(":start-time=${resumeMs / 1000L}")
-            }
-        }
 
-        libVLC = vlc
-        vlcPlayer = mp
-        mp.media = media
-        media.release()
-        applyAspectRatio(currentAspectRatio)
-        mp.rate = currentSpeed
-        mp.play()
+            libVLC = vlc
+            vlcPlayer = mp
+            mp.media = media
+            media.release()
+            applyAspectRatio(currentAspectRatio)
+            mp.rate = currentSpeed
+            mp.play()
+        } catch (t: Throwable) {
+            handlePlaybackFailure(t.localizedMessage ?: "Ошибка запуска LibVLC")
+        }
     }
 
     private fun emitVlcStats(mp: MediaPlayer) {
@@ -655,23 +695,50 @@ class DualPlayerEngine(
         vlcPlayer?.pause()
     }
 
-    private fun stopInternal() {
+    private fun stopExoInternal() {
         exoPlayer?.let {
-            exoPlayerView.player = null
-            it.stop()
-            it.release()
+            try {
+                exoPlayerView.player = null
+                it.stop()
+                it.release()
+            } catch (_: Throwable) {
+            }
         }
         exoPlayer = null
+        exoConfiguredUa = ""
+        exoConfiguredReferer = ""
+    }
 
-        vlcPlayer?.let {
-            it.stop()
-            it.detachViews()
-            it.release()
-        }
+    /**
+     * Detaches VLC views on Main Thread, then releases native MediaPlayer/LibVLC on a background thread
+     * so stuck network streams NEVER block the UI thread or trigger Android TV box watchdog reboots!
+     */
+    private fun stopVlcAsync() {
+        val oldMp = vlcPlayer
+        val oldVlc = libVLC
         vlcPlayer = null
-
-        libVLC?.release()
         libVLC = null
+
+        if (oldMp != null) {
+            try {
+                oldMp.setEventListener(null)
+                oldMp.detachViews()
+            } catch (_: Throwable) {
+            }
+        }
+
+        if (oldMp != null || oldVlc != null) {
+            vlcReleaseExecutor.execute {
+                try { oldMp?.stop() } catch (_: Throwable) {}
+                try { oldMp?.release() } catch (_: Throwable) {}
+                try { oldVlc?.release() } catch (_: Throwable) {}
+            }
+        }
+    }
+
+    private fun stopInternal() {
+        stopExoInternal()
+        stopVlcAsync()
     }
 
     fun release() {

@@ -311,12 +311,24 @@ class AppPreferences(context: Context) {
         get() = prefs.getString("previous_channel_id", "") ?: ""
         set(v) = prefs.edit().putString("previous_channel_id", v).apply()
 
-    // ==================== FAVORITES / HIDDEN / LOCKED ====================
-    fun getFavoriteIds(): MutableSet<String> =
-        HashSet(prefs.getStringSet("favorite_channel_ids", emptySet()) ?: emptySet())
+    // ==================== FAVORITES / HIDDEN / LOCKED (IN-MEMORY CACHED FOR ZERO-LAG SCROLL) ====================
+    @Volatile private var favCache: Set<String>? = null
+    @Volatile private var hiddenChCache: Set<String>? = null
+    @Volatile private var hiddenGrpCache: Set<String>? = null
+    @Volatile private var lockedChCache: Set<String>? = null
+    @Volatile private var lockedGrpCache: Set<String>? = null
 
-    fun isFavorite(channelId: String): Boolean =
-        (prefs.getStringSet("favorite_channel_ids", emptySet()) ?: emptySet()).contains(channelId)
+    fun getFavoriteIds(): MutableSet<String> {
+        val cached = favCache ?: (prefs.getStringSet("favorite_channel_ids", emptySet()) ?: emptySet())
+            .toSet().also { favCache = it }
+        return HashSet(cached)
+    }
+
+    fun isFavorite(channelId: String): Boolean {
+        val cached = favCache ?: (prefs.getStringSet("favorite_channel_ids", emptySet()) ?: emptySet())
+            .toSet().also { favCache = it }
+        return cached.contains(channelId)
+    }
 
     fun toggleFavorite(channelId: String): Boolean {
         val set = getFavoriteIds()
@@ -325,12 +337,16 @@ class AppPreferences(context: Context) {
         } else {
             set.add(channelId); true
         }
+        favCache = set.toSet()
         prefs.edit().putStringSet("favorite_channel_ids", set).apply()
         return added
     }
 
-    fun getHiddenChannelIds(): MutableSet<String> =
-        HashSet(prefs.getStringSet("hidden_channel_ids", emptySet()) ?: emptySet())
+    fun getHiddenChannelIds(): MutableSet<String> {
+        val cached = hiddenChCache ?: (prefs.getStringSet("hidden_channel_ids", emptySet()) ?: emptySet())
+            .toSet().also { hiddenChCache = it }
+        return HashSet(cached)
+    }
 
     fun toggleHiddenChannel(channelId: String): Boolean {
         val set = getHiddenChannelIds()
@@ -339,12 +355,16 @@ class AppPreferences(context: Context) {
         } else {
             set.add(channelId); true
         }
+        hiddenChCache = set.toSet()
         prefs.edit().putStringSet("hidden_channel_ids", set).apply()
         return hidden
     }
 
-    fun getHiddenGroups(): MutableSet<String> =
-        HashSet(prefs.getStringSet("hidden_groups", emptySet()) ?: emptySet())
+    fun getHiddenGroups(): MutableSet<String> {
+        val cached = hiddenGrpCache ?: (prefs.getStringSet("hidden_groups", emptySet()) ?: emptySet())
+            .toSet().also { hiddenGrpCache = it }
+        return HashSet(cached)
+    }
 
     fun toggleHiddenGroup(group: String): Boolean {
         val set = getHiddenGroups()
@@ -353,12 +373,22 @@ class AppPreferences(context: Context) {
         } else {
             set.add(group); true
         }
+        hiddenGrpCache = set.toSet()
         prefs.edit().putStringSet("hidden_groups", set).apply()
         return hidden
     }
 
-    fun getLockedChannelIds(): MutableSet<String> =
-        HashSet(prefs.getStringSet("locked_channel_ids", emptySet()) ?: emptySet())
+    fun getLockedChannelIds(): MutableSet<String> {
+        val cached = lockedChCache ?: (prefs.getStringSet("locked_channel_ids", emptySet()) ?: emptySet())
+            .toSet().also { lockedChCache = it }
+        return HashSet(cached)
+    }
+
+    fun isChannelExplicitlyLocked(channelId: String): Boolean {
+        val cached = lockedChCache ?: (prefs.getStringSet("locked_channel_ids", emptySet()) ?: emptySet())
+            .toSet().also { lockedChCache = it }
+        return cached.contains(channelId)
+    }
 
     fun toggleLockedChannel(channelId: String): Boolean {
         val set = getLockedChannelIds()
@@ -367,12 +397,22 @@ class AppPreferences(context: Context) {
         } else {
             set.add(channelId); true
         }
+        lockedChCache = set.toSet()
         prefs.edit().putStringSet("locked_channel_ids", set).apply()
         return locked
     }
 
-    fun getLockedGroups(): MutableSet<String> =
-        HashSet(prefs.getStringSet("locked_groups", emptySet()) ?: emptySet())
+    fun getLockedGroups(): MutableSet<String> {
+        val cached = lockedGrpCache ?: (prefs.getStringSet("locked_groups", emptySet()) ?: emptySet())
+            .toSet().also { lockedGrpCache = it }
+        return HashSet(cached)
+    }
+
+    fun isGroupExplicitlyLocked(group: String): Boolean {
+        val cached = lockedGrpCache ?: (prefs.getStringSet("locked_groups", emptySet()) ?: emptySet())
+            .toSet().also { lockedGrpCache = it }
+        return cached.contains(group)
+    }
 
     fun toggleLockedGroup(group: String): Boolean {
         val set = getLockedGroups()
@@ -381,6 +421,7 @@ class AppPreferences(context: Context) {
         } else {
             set.add(group); true
         }
+        lockedGrpCache = set.toSet()
         prefs.edit().putStringSet("locked_groups", set).apply()
         return locked
     }

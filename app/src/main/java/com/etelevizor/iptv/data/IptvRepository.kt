@@ -27,6 +27,11 @@ class IptvRepository(
 
     private val memoryChannels = ConcurrentHashMap<String, List<Channel>>()
     private val epgNowNextCache = ConcurrentHashMap<String, Pair<Long, EpgNowNext>>()
+    @Volatile private var liveEpgSnapshot: Map<String, EpgNowNext> = emptyMap()
+    @Volatile private var liveEpgAliases: Map<String, String> = emptyMap()
+    @Volatile private var liveEpgSnapshotAtMs: Long = 0L
+    @Volatile private var liveEpgLoading: Boolean = false
+    private val bgExecutor = java.util.concurrent.Executors.newSingleThreadExecutor()
 
     private val adultKeywords = listOf(
         "18+", "xxx", "adult", "эротик", "взросл", "porno", "porn", "sex", "erotic", "playboy", "hustler"
@@ -62,8 +67,8 @@ class IptvRepository(
 
     fun isChannelLocked(channel: Channel): Boolean {
         if (!prefs.parentalControlEnabled) return false
-        if (prefs.getLockedChannelIds().contains(channel.id)) return true
-        if (prefs.getLockedGroups().contains(channel.group)) return true
+        if (prefs.isChannelExplicitlyLocked(channel.id)) return true
+        if (prefs.isGroupExplicitlyLocked(channel.group)) return true
         if (prefs.autoLockAdultGroups) {
             val lowerGroup = channel.group.lowercase()
             val lowerName = channel.name.lowercase()
@@ -76,7 +81,7 @@ class IptvRepository(
 
     fun isGroupLocked(groupName: String): Boolean {
         if (!prefs.parentalControlEnabled) return false
-        if (prefs.getLockedGroups().contains(groupName)) return true
+        if (prefs.isGroupExplicitlyLocked(groupName)) return true
         if (prefs.autoLockAdultGroups) {
             val lower = groupName.lowercase()
             if (adultKeywords.any { lower.contains(it) }) return true
@@ -462,21 +467,61 @@ class IptvRepository(
             }
             epgNowNextCache.clear()
             prefs.epgLastUpdated = System.currentTimeMillis()
+            preloadLiveEpgSnapshot()
             Result.success(totalPrograms)
         } catch (e: Exception) {
             Result.failure(e)
         }
     }
 
+    /**
+     * Strictly NON-BLOCKING on the UI thread!
+     * Reads from an in-memory live EPG snapshot loaded on a background thread
+     * so scrolling through 3000+ channels never triggers SQLite I/O or ANRs on TV boxes.
+     */
     fun getNowNextCached(channel: Channel): EpgNowNext {
         val now = System.currentTimeMillis()
-        val cached = epgNowNextCache[channel.id]
-        if (cached != null && now - cached.first < 45_000L) {
-            return cached.second
+        if (now - liveEpgSnapshotAtMs > 90_000L && !liveEpgLoading) {
+            refreshLiveEpgSnapshotAsync()
         }
-        val result = epgDb.getNowNext(channel.epgLookupKeys(), now)
-        epgNowNextCache[channel.id] = now to result
-        return result
+        val snap = liveEpgSnapshot
+        if (snap.isEmpty()) return EpgNowNext()
+        val aliases = liveEpgAliases
+        for (key in channel.epgLookupKeys()) {
+            snap[key]?.let { return it }
+            val mapped = aliases[key]
+            if (mapped != null) {
+                snap[mapped]?.let { return it }
+            }
+        }
+        return EpgNowNext()
+    }
+
+    fun refreshLiveEpgSnapshotAsync(onDone: (() -> Unit)? = null) {
+        if (liveEpgLoading) return
+        liveEpgLoading = true
+        bgExecutor.execute {
+            try {
+                val (snap, aliases) = epgDb.loadLiveWindowSnapshot(System.currentTimeMillis())
+                liveEpgSnapshot = snap
+                liveEpgAliases = aliases
+                liveEpgSnapshotAtMs = System.currentTimeMillis()
+            } catch (_: Exception) {
+            } finally {
+                liveEpgLoading = false
+                onDone?.invoke()
+            }
+        }
+    }
+
+    suspend fun preloadLiveEpgSnapshot() = withContext(Dispatchers.IO) {
+        try {
+            val (snap, aliases) = epgDb.loadLiveWindowSnapshot(System.currentTimeMillis())
+            liveEpgSnapshot = snap
+            liveEpgAliases = aliases
+            liveEpgSnapshotAtMs = System.currentTimeMillis()
+        } catch (_: Exception) {
+        }
     }
 
     suspend fun getScheduleForChannel(channel: Channel, fromMs: Long, toMs: Long): List<EpgProgram> =
@@ -556,6 +601,9 @@ class IptvRepository(
     fun clearEpgCache() {
         epgDb.clearAll()
         epgNowNextCache.clear()
+        liveEpgSnapshot = emptyMap()
+        liveEpgAliases = emptyMap()
+        liveEpgSnapshotAtMs = 0L
         prefs.epgLastUpdated = 0L
     }
 

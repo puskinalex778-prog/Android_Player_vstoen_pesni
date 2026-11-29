@@ -13,6 +13,7 @@ import com.etelevizor.iptv.BuildConfig
 import com.etelevizor.iptv.ETelevizorApp
 import com.etelevizor.iptv.databinding.ActivitySettingsBinding
 import com.etelevizor.iptv.model.*
+import com.etelevizor.iptv.util.CrashLogger
 import com.etelevizor.iptv.util.DeviceModeHelper
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import kotlinx.coroutines.launch
@@ -1171,6 +1172,26 @@ class SettingsActivity : BaseActivity() {
                     }
                     .setNegativeButton("Отмена", null)
                     .show()
+            },
+            SettingRow(
+                id = "crash_log",
+                title = "Диагностика: журнал последнего сбоя",
+                subtitle = if (CrashLogger.readLastCrash(this).isBlank()) "Сбоев не зафиксировано" else "Есть сохранённый отчёт об ошибке (нажмите для просмотра)"
+            ) {
+                val log = CrashLogger.readLastCrash(this)
+                if (log.isBlank()) {
+                    Toast.makeText(this, "Сбоев не зафиксировано", Toast.LENGTH_SHORT).show()
+                } else {
+                    MaterialAlertDialogBuilder(this)
+                        .setTitle("Журнал последнего сбоя")
+                        .setMessage(log.take(2500))
+                        .setPositiveButton("Закрыть", null)
+                        .setNeutralButton("Очистить") { _, _ ->
+                            CrashLogger.clearLastCrash(this)
+                            renderCategory(activeCategory)
+                        }
+                        .show()
+                }
             },
             SettingRow(
                 id = "about",

@@ -8,6 +8,14 @@ import com.etelevizor.iptv.model.EpgProgram
 
 class EpgDatabase(context: Context) : SQLiteOpenHelper(context, "epg_cache.db", null, 1) {
 
+    init {
+        // WAL mode allows concurrent reads while EPG updates in background without DB lock freezes!
+        try {
+            setWriteAheadLoggingEnabled(true)
+        } catch (_: Exception) {
+        }
+    }
+
     override fun onCreate(db: SQLiteDatabase) {
         db.execSQL(
             """
@@ -238,6 +246,63 @@ class EpgDatabase(context: Context) : SQLiteOpenHelper(context, "epg_cache.db", 
             }
         }
         return map
+    }
+
+    /**
+     * Loads a lightweight in-memory map of currently airing & next programs for ALL channels
+     * in one fast indexed background query (eliminates main-thread SQLite queries during scroll!).
+     */
+    fun loadLiveWindowSnapshot(nowMs: Long): Pair<Map<String, EpgNowNext>, Map<String, String>> {
+        val byChannelKey = HashMap<String, EpgNowNext>()
+        val aliasToKey = HashMap<String, String>()
+        try {
+            val db = readableDatabase
+            db.rawQuery("SELECT alias_key, channel_key FROM epg_channel_alias", null).use { c ->
+                while (c.moveToNext()) {
+                    aliasToKey[c.getString(0)] = c.getString(1)
+                }
+            }
+            val windowEnd = nowMs + 6L * 3600_000L
+            val curMap = HashMap<String, EpgProgram>()
+            val nextMap = HashMap<String, EpgProgram>()
+            db.rawQuery(
+                """
+                SELECT channel_key, title, description, category, start_ms, end_ms
+                FROM epg_programs
+                WHERE end_ms > ? AND start_ms < ?
+                ORDER BY start_ms ASC
+                """.trimIndent(),
+                arrayOf(nowMs.toString(), windowEnd.toString())
+            ).use { c ->
+                while (c.moveToNext()) {
+                    val key = c.getString(0)
+                    val start = c.getLong(4)
+                    val end = c.getLong(5)
+                    val prog = EpgProgram(
+                        channelKey = key,
+                        title = c.getString(1),
+                        description = c.getString(2).orEmpty(),
+                        category = c.getString(3).orEmpty(),
+                        startTimeMs = start,
+                        endTimeMs = end
+                    )
+                    if (nowMs in start until end) {
+                        curMap[key] = prog
+                    } else if (start >= nowMs && !nextMap.containsKey(key)) {
+                        nextMap[key] = prog
+                    }
+                }
+            }
+            val allKeys = HashSet<String>()
+            allKeys.addAll(curMap.keys)
+            allKeys.addAll(nextMap.keys)
+            for (k in allKeys) {
+                byChannelKey[k] = EpgNowNext(curMap[k], nextMap[k])
+            }
+        } catch (_: Exception) {
+            // Safe fallback if DB is busy
+        }
+        return byChannelKey to aliasToKey
     }
 
     fun pruneOldPrograms(olderThanMs: Long) {

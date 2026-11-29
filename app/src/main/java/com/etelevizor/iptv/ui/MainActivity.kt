@@ -444,6 +444,7 @@ class MainActivity : BaseActivity() {
     private fun reloadData() {
         lifecycleScope.launch {
             allChannels = app.repository.loadAllChannels()
+            app.repository.preloadLiveEpgSnapshot()
             updatePlaylistHeaderLabel()
             applyFiltersAndRender()
 
@@ -723,9 +724,11 @@ class MainActivity : BaseActivity() {
         val archiveTag = if (channel.hasCatchup()) " • Архив ${channel.catchupDays} дн." else ""
         b.tvPreviewGroup.text = "${channel.group}$archiveTag"
 
-        if (channel.logoUrl.isNotBlank() && prefs.showChannelLogos) {
+        if (channel.logoUrl.isNotBlank() && prefs.showChannelLogos && !isFinishing && !isDestroyed) {
             Glide.with(this)
                 .load(channel.logoUrl)
+                .override(128, 128)
+                .dontAnimate()
                 .placeholder(R.drawable.ic_channel_placeholder)
                 .error(R.drawable.ic_channel_placeholder)
                 .into(b.ivPreviewLogo)

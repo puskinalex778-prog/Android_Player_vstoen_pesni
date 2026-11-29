@@ -79,6 +79,8 @@ class ChannelAdapter(
             if (channel.logoUrl.isNotBlank()) {
                 Glide.with(holder.ivLogo)
                     .load(channel.logoUrl)
+                    .override(128, 128)
+                    .dontAnimate()
                     .placeholder(R.drawable.ic_channel_placeholder)
                     .error(R.drawable.ic_channel_placeholder)
                     .into(holder.ivLogo)

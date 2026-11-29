@@ -4,6 +4,7 @@ import android.app.Application
 import com.etelevizor.iptv.data.AppPreferences
 import com.etelevizor.iptv.data.EpgDatabase
 import com.etelevizor.iptv.data.IptvRepository
+import com.etelevizor.iptv.util.CrashLogger
 import okhttp3.OkHttpClient
 import java.util.concurrent.TimeUnit
 
@@ -21,6 +22,7 @@ class ETelevizorApp : Application() {
     override fun onCreate() {
         super.onCreate()
         instance = this
+        CrashLogger.install(this)
         prefs = AppPreferences(this)
         epgDb = EpgDatabase(this)
         httpClient = OkHttpClient.Builder()

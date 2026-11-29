@@ -138,6 +138,9 @@ class PlayerActivity : BaseActivity(), DualPlayerListener {
     private val numericBuffer = StringBuilder()
     private var numericRunnable: Runnable? = null
 
+    // Debounce rapid Up/Down channel zapping so hardware MediaCodec doesn't thrash!
+    private var zapRunnable: Runnable? = null
+
     // Sleep timer
     private var sleepEndMs: Long = 0L
 
@@ -558,10 +561,37 @@ class PlayerActivity : BaseActivity(), DualPlayerListener {
         if (channels.size <= 1) return
         val effectiveDelta = if (prefs.invertChannelButtons) -delta else delta
         val nextIdx = (currentIndex + effectiveDelta + channels.size) % channels.size
-        switchToChannelWithPinCheck(nextIdx)
+        val target = channels[nextIdx]
+
+        if (app.repository.isChannelLocked(target)) {
+            Dialogs.showPinVerifyDialog(this, prefs.parentalPin, "Канал «${target.name}» защищён") {
+                playChannelAt(nextIdx, null)
+            }
+            return
+        }
+
+        // Immediately update OSD with new channel number/name, debounce actual stream open by 300ms
+        // so fast Up/Up/Up zapping never overwhelms the TV box's hardware video decoder!
+        currentIndex = nextIdx
+        isArchiveMode = false
+        archiveTitle = ""
+        updateChannelOsdHeader(target)
+        setOsdVisible(true)
+        showGesturePill("${target.number}. ${target.name}")
+
+        zapRunnable?.let { handler.removeCallbacks(it) }
+        val r = Runnable {
+            if (!isFinishing && !isDestroyed) {
+                playChannelAt(currentIndex, null)
+            }
+        }
+        zapRunnable = r
+        handler.postDelayed(r, 300L)
     }
 
     private fun playChannelAt(index: Int, forceEngine: PlayerEngineType?) {
+        zapRunnable?.let { handler.removeCallbacks(it) }
+        zapRunnable = null
         saveVodProgressIfNeeded()
         currentIndex = index.coerceIn(0, channels.lastIndex)
         isArchiveMode = false
@@ -615,9 +645,11 @@ class PlayerActivity : BaseActivity(), DualPlayerListener {
         binding.tvPlayerChannelNumber.text = ch.number.toString()
         binding.tvPlayerChannelName.text = ch.name
 
-        if (ch.logoUrl.isNotBlank() && prefs.showChannelLogos) {
+        if (ch.logoUrl.isNotBlank() && prefs.showChannelLogos && !isFinishing && !isDestroyed) {
             Glide.with(this)
                 .load(ch.logoUrl)
+                .override(128, 128)
+                .dontAnimate()
                 .placeholder(R.drawable.ic_channel_placeholder)
                 .error(R.drawable.ic_channel_placeholder)
                 .into(binding.ivPlayerLogo)
@@ -1210,35 +1242,50 @@ class PlayerActivity : BaseActivity(), DualPlayerListener {
             }
         }
 
-        // If OSD is visible and user navigates buttons on OSD, let D-Pad move between OSD action buttons
+        // When in Split-Screen EPG mode (Photo 9), let D-Pad navigate the right EPG list!
+        if (isSplitEpgMode) {
+            if (keyCode == KeyEvent.KEYCODE_BACK || keyCode == KeyEvent.KEYCODE_ESCAPE) {
+                setSplitEpgMode(false)
+                return true
+            }
+            return super.onKeyDown(keyCode, event)
+        }
+
+        // ALWAYS allow DPAD_UP / DPAD_DOWN to switch channels (even while bottom OSD is visible!)
+        // unless the user explicitly remapped Up/Down to something else in Settings.
+        if ((keyCode == KeyEvent.KEYCODE_DPAD_UP || keyCode == KeyEvent.KEYCODE_DPAD_DOWN) &&
+            !binding.seekBarPlayer.hasFocus()
+        ) {
+            when (prefs.remoteUpDownAction) {
+                "list" -> {
+                    openChannelsDrawer()
+                    return true
+                }
+                "volume" -> {
+                    adjustSystemVolume(if (keyCode == KeyEvent.KEYCODE_DPAD_UP) +1 else -1)
+                    return true
+                }
+                "televizo" -> {
+                    if (keyCode == KeyEvent.KEYCODE_DPAD_UP) setOsdVisible(true) else openChannelsDrawer()
+                    return true
+                }
+                else -> {
+                    // Default: UP = next channel (+1), DOWN = previous channel (-1) — works anytime!
+                    switchChannelBy(if (keyCode == KeyEvent.KEYCODE_DPAD_UP) +1 else -1)
+                    return true
+                }
+            }
+        }
+
+        // If OSD is visible and user navigates buttons horizontally with Left/Right/OK, let D-Pad move across OSD buttons
         if (isOsdVisible) {
             scheduleHideOsd()
-            if (keyCode == KeyEvent.KEYCODE_DPAD_UP && !binding.btnActionChannels.hasFocus()) {
-                // Allow Up/Down channel switching even when OSD is shown if focus isn't inside seekbar
-            }
             return super.onKeyDown(keyCode, event)
         }
 
         // OSD is hidden -> apply customizable TV remote shortcuts!
         val isSeekableContent = isArchiveMode || currentChannel().contentType != ContentType.LIVE
         when (keyCode) {
-            KeyEvent.KEYCODE_DPAD_UP -> {
-                when (prefs.remoteUpDownAction) {
-                    "list" -> openChannelsDrawer()
-                    "volume" -> adjustSystemVolume(+1)
-                    "televizo" -> setOsdVisible(true)
-                    else -> switchChannelBy(+1)
-                }
-                return true
-            }
-            KeyEvent.KEYCODE_DPAD_DOWN -> {
-                when (prefs.remoteUpDownAction) {
-                    "list", "televizo" -> openChannelsDrawer()
-                    "volume" -> adjustSystemVolume(-1)
-                    else -> switchChannelBy(-1)
-                }
-                return true
-            }
             KeyEvent.KEYCODE_DPAD_LEFT -> {
                 if (isSeekableContent) {
                     performSmartSeek(-prefs.seekStepSeconds)
