@@ -45,8 +45,10 @@ class IptvRepository(
 
         val result = mutableListOf<Channel>()
         for (p in targetPlaylists) {
-            val cached = if (!forceDiskReload) memoryChannels[p.id] else null
-            val list = cached ?: readChannelsFromDisk(p.id).also { memoryChannels[p.id] = it }
+            val cached = if (!forceDiskReload) memoryChannels[p.id]?.takeIf { it.isNotEmpty() } else null
+            val list = cached ?: readChannelsFromDisk(p.id).also {
+                if (it.isNotEmpty()) memoryChannels[p.id] = it
+            }
             result.addAll(list)
         }
         result
@@ -56,7 +58,8 @@ class IptvRepository(
         val playlists = prefs.getPlaylists().filter { it.enabled }
         val result = mutableListOf<Channel>()
         for (p in playlists) {
-            val list = memoryChannels[p.id] ?: readChannelsFromDisk(p.id).also { memoryChannels[p.id] = it }
+            val list = memoryChannels[p.id]?.takeIf { it.isNotEmpty() }
+                ?: readChannelsFromDisk(p.id).also { if (it.isNotEmpty()) memoryChannels[p.id] = it }
             result.addAll(list)
         }
         result
@@ -356,8 +359,9 @@ class IptvRepository(
         ok to fail
     }
 
-    suspend fun checkAutoUpdatesIfNeeded() = withContext(Dispatchers.IO) {
+    suspend fun checkAutoUpdatesIfNeeded(): Boolean = withContext(Dispatchers.IO) {
         val now = System.currentTimeMillis()
+        var anyUpdated = false
         for (p in prefs.getPlaylists().filter { it.enabled }) {
             val needUpdate = when {
                 p.autoUpdateHours == -1 -> true
@@ -365,7 +369,7 @@ class IptvRepository(
                 else -> false
             }
             if (needUpdate) {
-                refreshPlaylist(p)
+                if (refreshPlaylist(p).isSuccess) anyUpdated = true
             }
         }
         val epgInterval = prefs.epgAutoUpdateHours
@@ -373,9 +377,10 @@ class IptvRepository(
             val hasAnyEpgUrl = prefs.getEpgSources().any { it.enabled } ||
                 prefs.getPlaylists().any { it.enabled && it.epgUrl.isNotBlank() }
             if (hasAnyEpgUrl) {
-                refreshAllEpg()
+                if (refreshAllEpg().isSuccess) anyUpdated = true
             }
         }
+        anyUpdated
     }
 
     fun deletePlaylist(playlistId: String) {
@@ -658,7 +663,13 @@ class IptvRepository(
                 if (c.streamId.isNotEmpty()) put("sid", c.streamId)
             })
         }
-        File(cacheDir, "$playlistId.json").writeText(arr.toString(), Charsets.UTF_8)
+        val target = File(cacheDir, "$playlistId.json")
+        val tmp = File(cacheDir, "$playlistId.json.tmp")
+        tmp.writeText(arr.toString(), Charsets.UTF_8)
+        if (!tmp.renameTo(target)) {
+            target.writeText(arr.toString(), Charsets.UTF_8)
+            tmp.delete()
+        }
     }
 
     private fun readChannelsFromDisk(playlistId: String): List<Channel> {

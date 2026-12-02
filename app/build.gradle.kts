@@ -11,8 +11,8 @@ android {
         applicationId = "com.etelevizor.iptv"
         minSdk = 24
         targetSdk = 35
-        versionCode = 6
-        versionName = "2.1.0"
+        versionCode = 7
+        versionName = "2.2.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
@@ -92,14 +92,15 @@ dependencies {
     // Coroutines
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.8.1")
 
-    // Media3 ExoPlayer (Primary fast IPTV/VOD/HLS/DASH/RTSP engine)
-    val media3Version = "1.4.1"
+    // Media3 ExoPlayer (Primary fast IPTV/VOD/HLS/DASH/RTSP engine + Jellyfin FFmpeg Audio Decoder for AC3/EAC3/DTS/MP2!)
+    val media3Version = "1.5.0"
     implementation("androidx.media3:media3-exoplayer:$media3Version")
     implementation("androidx.media3:media3-exoplayer-hls:$media3Version")
     implementation("androidx.media3:media3-exoplayer-dash:$media3Version")
     implementation("androidx.media3:media3-exoplayer-rtsp:$media3Version")
     implementation("androidx.media3:media3-ui:$media3Version")
     implementation("androidx.media3:media3-datasource-okhttp:$media3Version")
+    implementation("org.jellyfin.media3:media3-ffmpeg-decoder:1.5.0+1")
 
     // LibVLC (Secondary universal engine for AC3/DTS/UDP/RTMP/MPEG-2 & fallback)
     implementation("org.videolan.android:libvlc-all:3.6.2")

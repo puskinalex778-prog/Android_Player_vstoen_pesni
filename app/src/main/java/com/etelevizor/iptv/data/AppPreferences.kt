@@ -96,8 +96,12 @@ class AppPreferences(context: Context) {
         set(v) = prefs.edit().putBoolean("show_tv_preview_panel", v).apply()
 
     var osdTimeoutSeconds: Int
-        get() = prefs.getInt("osd_timeout_sec", 5)
-        set(v) = prefs.edit().putInt("osd_timeout_sec", v).apply()
+        get() = prefs.getInt("osd_timeout_sec_v2", 10)
+        set(v) = prefs.edit().putInt("osd_timeout_sec_v2", v.coerceIn(3, 60)).apply()
+
+    var showRetroSplash: Boolean
+        get() = prefs.getBoolean("show_retro_splash", true)
+        set(v) = prefs.edit().putBoolean("show_retro_splash", v).apply()
 
     /** auto, landscape_player, landscape_always, portrait_menu */
     var phoneOrientation: String
@@ -122,7 +126,11 @@ class AppPreferences(context: Context) {
         get() = prefs.getBoolean("auto_fallback_libvlc", true)
         set(v) = prefs.edit().putBoolean("auto_fallback_libvlc", v).apply()
 
-    /** auto, full, decoding, software */
+    var autoAudioRecovery: Boolean
+        get() = prefs.getBoolean("auto_audio_recovery", true)
+        set(v) = prefs.edit().putBoolean("auto_audio_recovery", v).apply()
+
+    /** auto, prefer_hw, prefer_sw, only_sw (legacy: full, decoding, software) */
     var hwAcceleration: String
         get() = prefs.getString("hw_acceleration", "auto") ?: "auto"
         set(v) = prefs.edit().putString("hw_acceleration", v).apply()

@@ -52,6 +52,7 @@ class MainActivity : BaseActivity() {
     private var lastOpenedTileFolderPos: Int = 0
     private var searchQuery: String = ""
     private var hasHandledStartupAutoPlay: Boolean = false
+    private var hasAutoRecoveredEmptyCache: Boolean = false
     private var lastBackPressMs: Long = 0L
 
     private var groupAdapter: GroupAdapter? = null
@@ -99,7 +100,7 @@ class MainActivity : BaseActivity() {
 
         handleIncomingM3uIntent(intent)
 
-        // Auto-install built-in self-updating IPTV playlist on first run + check scheduled auto-updates
+        // Auto-install built-in self-updating IPTV playlist on first run + check scheduled auto-updates in background
         lifecycleScope.launch {
             if (prefs.getPlaylists().isEmpty() && !prefs.defaultPlaylistAutoSeeded) {
                 prefs.defaultPlaylistAutoSeeded = true
@@ -118,10 +119,16 @@ class MainActivity : BaseActivity() {
                         Toast.LENGTH_LONG
                     ).show()
                 }
+                reloadData()
             } else {
-                app.repository.checkAutoUpdatesIfNeeded()
+                // Show cached playlists & folders IMMEDIATELY (fixes Photo 8 blank folders on startup!)
+                reloadData()
+                // Run scheduled auto-updates quietly in background and refresh UI only if updated
+                val updated = app.repository.checkAutoUpdatesIfNeeded()
+                if (updated) {
+                    reloadData()
+                }
             }
-            reloadData()
         }
     }
 
@@ -443,10 +450,30 @@ class MainActivity : BaseActivity() {
     // ==================== DATA LOADING & FILTERING ====================
     private fun reloadData() {
         lifecycleScope.launch {
+            // 1. Load channels FIRST and render UI IMMEDIATELY (never block folders behind slow EPG SQLite!)
             allChannels = app.repository.loadAllChannels()
-            app.repository.preloadLiveEpgSnapshot()
             updatePlaylistHeaderLabel()
             applyFiltersAndRender()
+
+            // Auto-recover if playlists exist in prefs but local disk cache is empty/missing
+            if (allChannels.isEmpty() && prefs.getPlaylists().any { it.enabled } && !hasAutoRecoveredEmptyCache) {
+                hasAutoRecoveredEmptyCache = true
+                setLoading(true)
+                app.repository.refreshAllEnabledPlaylists()
+                setLoading(false)
+                allChannels = app.repository.loadAllChannels(forceDiskReload = true)
+                updatePlaylistHeaderLabel()
+                applyFiltersAndRender()
+            }
+
+            // 2. Preload live EPG snapshot asynchronously in background, then refresh EPG subtitles
+            launch {
+                app.repository.preloadLiveEpgSnapshot()
+                channelAdapter.notifyDataSetChanged()
+                if (isTvUi && filteredChannels.isNotEmpty()) {
+                    updateTvPreviewPanel(filteredChannels.first())
+                }
+            }
 
             // Optional startup action: auto-launch last watched channel
             if (!hasHandledStartupAutoPlay && prefs.startupAction == "last_channel") {
@@ -586,6 +613,16 @@ class MainActivity : BaseActivity() {
                 )
             }
             folderTileAdapter?.submitList(tileFolders)
+            if (!isInsideTileFolder && tileFolders.isNotEmpty()) {
+                tilesBinding?.rvFolderTiles?.let { rv ->
+                    if (!rv.hasFocus()) {
+                        rv.post {
+                            rv.findViewHolderForAdapterPosition(lastOpenedTileFolderPos.coerceIn(0, tileFolders.lastIndex))
+                                ?.itemView?.requestFocus()
+                        }
+                    }
+                }
+            }
         }
 
         // 3. Filter by selected group + search query

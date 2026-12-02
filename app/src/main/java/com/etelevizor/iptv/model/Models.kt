@@ -368,7 +368,12 @@ data class StreamStats(
     val videoCodec: String = "",
     val audioCodec: String = "",
     val fps: Float = 0f,
-    val engineName: String = "ExoPlayer"
+    val engineName: String = "ExoPlayer",
+    val videoBitrateBps: Int = 0,
+    val audioSummary: String = "",
+    val videoTrackCount: Int = 0,
+    val audioTrackCount: Int = 0,
+    val subtitleTrackCount: Int = 0
 ) {
     fun summary(): String {
         val parts = mutableListOf<String>()
@@ -387,6 +392,28 @@ data class StreamStats(
         if (audioCodec.isNotBlank()) parts.add(audioCodec)
         parts.add(engineName)
         return parts.joinToString(" • ")
+    }
+
+    fun detailedQualityText(): String {
+        val videoParts = mutableListOf<String>()
+        if (width > 0 && height > 0) videoParts.add("$width × $height")
+        if (videoBitrateBps > 0) {
+            val mbps = videoBitrateBps / 1_000_000.0
+            videoParts.add(String.format("%.2f Мбит/сек", mbps))
+        }
+        if (fps > 1f) videoParts.add(String.format("%.1f fps", fps))
+        if (videoCodec.isNotBlank()) videoParts.add(videoCodec)
+
+        val videoStr = if (videoParts.isNotEmpty()) "Видео: ${videoParts.joinToString(", ")}" else "Видео: загрузка..."
+        val audioStr = if (audioSummary.isNotBlank()) {
+            "аудио: $audioSummary"
+        } else if (audioCodec.isNotBlank()) {
+            "аудио: $audioCodec"
+        } else {
+            "аудио: —"
+        }
+        val tracksStr = "видеодорожки: ${videoTrackCount.coerceAtLeast(if (width > 0) 1 else 0)}, аудиодорожки: $audioTrackCount, субтитры: $subtitleTrackCount"
+        return "$videoStr, $audioStr; $tracksStr.\nДвижок: $engineName"
     }
 }
 

@@ -93,10 +93,18 @@ class FreePlaylistScanner(private val httpClient: OkHttpClient) {
         }
     }
 
-    suspend fun scanGitHubRepo(owner: String, repo: String, branch: String): Result<List<DiscoveredPlaylist>> =
+    suspend fun scanGitHubRepo(
+        owner: String,
+        repo: String,
+        branch: String,
+        subPath: String = "",
+        includeExtensionlessNames: Set<String> = emptySet()
+    ): Result<List<DiscoveredPlaylist>> =
         withContext(Dispatchers.IO) {
             try {
-                val apiUrl = "https://api.github.com/repos/$owner/$repo/contents?ref=$branch"
+                val pathPart = if (subPath.isNotBlank()) "/${subPath.trim('/')}" else ""
+                val refPart = if (branch.isNotBlank()) "?ref=$branch" else ""
+                val apiUrl = "https://api.github.com/repos/$owner/$repo/contents$pathPart$refPart"
                 val json = fetchText(apiUrl)
                 val arr = JSONArray(json)
                 val found = mutableListOf<DiscoveredPlaylist>()
@@ -104,9 +112,9 @@ class FreePlaylistScanner(private val httpClient: OkHttpClient) {
                     val o = arr.optJSONObject(i) ?: continue
                     val name = o.optString("name")
                     val downloadUrl = o.optString("download_url")
-                    if (downloadUrl.isNotBlank() &&
-                        (name.endsWith(".m3u", true) || name.endsWith(".m3u8", true))
-                    ) {
+                    val isM3u = name.endsWith(".m3u", true) || name.endsWith(".m3u8", true) ||
+                        includeExtensionlessNames.any { it.equals(name, ignoreCase = true) }
+                    if (downloadUrl.isNotBlank() && isM3u) {
                         found.add(
                             DiscoveredPlaylist(
                                 title = "$owner/$repo • $name",
@@ -123,6 +131,23 @@ class FreePlaylistScanner(private val httpClient: OkHttpClient) {
             }
         }
 
+    suspend fun scanDimonovich(): Result<List<DiscoveredPlaylist>> =
+        scanGitHubRepo(
+            owner = "Dimonovich",
+            repo = "TV",
+            branch = "Dimonovich/FREE",
+            includeExtensionlessNames = setOf("TV", "ZARUB", "CAMERA")
+        )
+
+    suspend fun scanNgrch(): Result<List<DiscoveredPlaylist>> =
+        scanGitHubRepo(owner = "ngrch", repo = "iptv", branch = "main")
+
+    suspend fun scanFreeTv(): Result<List<DiscoveredPlaylist>> =
+        scanGitHubRepo(owner = "Free-TV", repo = "IPTV", branch = "master", subPath = "playlists")
+
+    suspend fun scanRomaxaWorld(): Result<List<DiscoveredPlaylist>> =
+        scanGitHubRepo(owner = "Romaxa55", repo = "world_ip_tv", branch = "master", subPath = "output")
+
     suspend fun scanAllDefaultSources(): List<DiscoveredPlaylist> = withContext(Dispatchers.IO) {
         val merged = LinkedHashMap<String, DiscoveredPlaylist>()
 
@@ -131,12 +156,40 @@ class FreePlaylistScanner(private val httpClient: OkHttpClient) {
             merged.putIfAbsent(it.url, it)
         }
 
-        // 2. Scan m3u.su
+        // 2. Scan Dimonovich/TV (Dimonovich/FREE branch: TV, FILMS.m3u, ZARUB, RADIO, Starnet)
+        scanDimonovich().getOrNull()?.forEach {
+            merged.putIfAbsent(it.url, it)
+        }
+
+        // 3. Scan ngrch/iptv (ru.m3u, cartoons.m3u, music.m3u)
+        scanNgrch().getOrNull()?.forEach {
+            merged.putIfAbsent(it.url, it)
+        }
+
+        // 4. Scan m3u.su
         scanSourceUrl("https://m3u.su/").getOrNull()?.forEach {
             merged.putIfAbsent(it.url, it)
         }
 
-        // 3. Add curated self-updating Russian & World playlists
+        // 5. Scan iptv.org.ua
+        scanSourceUrl("https://iptv.org.ua/").getOrNull()?.forEach {
+            merged.putIfAbsent(it.url, it)
+        }
+
+        // 6. Scan Free-TV/IPTV (98 country playlists)
+        scanFreeTv().getOrNull()?.forEach {
+            merged.putIfAbsent(it.url, it)
+        }
+
+        // 7. Scan Romaxa55/world_ip_tv (daily-verified playlists)
+        scanRomaxaWorld().getOrNull()?.filter {
+            val f = it.url.substringAfterLast('/').lowercase()
+            f in setOf("ru.m3u", "by.m3u", "kz.m3u", "ua.m3u", "am.m3u", "az.m3u", "ge.m3u", "md.m3u", "uz.m3u", "de.m3u", "us.m3u", "gb.m3u", "fr.m3u", "it.m3u", "es.m3u", "tr.m3u", "pl.m3u")
+        }?.forEach {
+            merged.putIfAbsent(it.url, it)
+        }
+
+        // 8. Add curated self-updating Russian & World playlists
         FreePlaylistsCatalog.playlists.forEach { preset ->
             merged.putIfAbsent(
                 preset.url,

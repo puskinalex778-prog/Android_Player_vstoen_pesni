@@ -400,15 +400,26 @@ class SettingsActivity : BaseActivity() {
             },
             SettingRow(
                 id = "osd_timeout",
-                title = "Автоскрытие панели в плеере",
+                title = "Автоскрытие панели в плеере (при бездействии)",
+                subtitle = "Таймер сбрасывается при каждом нажатии кнопки на пульте",
                 valueText = "${prefs.osdTimeoutSeconds} сек"
             ) {
-                val vals = intArrayOf(3, 5, 8, 12, 20)
+                val vals = intArrayOf(5, 8, 10, 15, 20, 30)
                 val labels = vals.map { "$it сек" }
-                showSingleChoice("Автоскрытие OSD", labels, vals.indexOf(prefs.osdTimeoutSeconds).coerceAtLeast(0)) {
+                showSingleChoice("Автоскрытие OSD (бездействие)", labels, vals.indexOf(prefs.osdTimeoutSeconds).coerceAtLeast(2)) {
                     prefs.osdTimeoutSeconds = vals[it]
                     renderCategory(activeCategory)
                 }
+            },
+            SettingRow(
+                id = "retro_splash",
+                title = "📼 Ретро-заставка 90-х со звуком при запуске (6 сек)",
+                subtitle = "Ностальгическая VHS/CRT-заставка с озвучкой (можно пропустить кнопкой OK)",
+                isSwitch = true,
+                isChecked = prefs.showRetroSplash
+            ) {
+                prefs.showRetroSplash = !prefs.showRetroSplash
+                renderCategory(activeCategory)
             },
             SettingRow(
                 id = "phone_orientation",
@@ -705,18 +716,39 @@ class SettingsActivity : BaseActivity() {
                 renderCategory(activeCategory)
             },
             SettingRow(
+                id = "auto_audio_recovery",
+                title = "Автоподбор звука (AC3 / DTS / MP2 / Стерео)",
+                subtitle = "Встроенный FFmpeg-декодер звука + автопереключение дорожки или LibVLC при тишине",
+                isSwitch = true,
+                isChecked = prefs.autoAudioRecovery
+            ) {
+                prefs.autoAudioRecovery = !prefs.autoAudioRecovery
+                renderCategory(activeCategory)
+            },
+            SettingRow(
                 id = "hw_accel",
-                title = "Аппаратное ускорение (HW)",
+                title = "Обработка аудио и видео (Декодер)",
+                subtitle = "Выбор аппаратного или программного декодирования (как в меню плеера)",
                 valueText = when (prefs.hwAcceleration) {
-                    "full" -> "Полное"
-                    "decoding" -> "Только декодирование"
-                    "software" -> "Программное (CPU)"
-                    else -> "Авто"
+                    "prefer_hw", "full", "decoding" -> "Предпочитать аппаратное"
+                    "prefer_sw" -> "Предпочитать программное"
+                    "only_sw", "software" -> "Только программное"
+                    else -> "Авто (HW видео + FFmpeg звук)"
                 }
             ) {
-                val keys = listOf("auto", "full", "decoding", "software")
-                val labels = listOf("Авто", "Полное аппаратное", "Только декодирование", "Программное (CPU)")
-                showSingleChoice("Аппаратное ускорение", labels, keys.indexOf(prefs.hwAcceleration).coerceAtLeast(0)) {
+                val keys = listOf("auto", "prefer_hw", "prefer_sw", "only_sw")
+                val labels = listOf(
+                    "Авто (HW видео + FFmpeg звук — Рекомендуется)",
+                    "Предпочитать аппаратное",
+                    "Предпочитать программное",
+                    "Только программное"
+                )
+                val curKey = when (prefs.hwAcceleration) {
+                    "full", "decoding" -> "prefer_hw"
+                    "software" -> "only_sw"
+                    else -> prefs.hwAcceleration
+                }
+                showSingleChoice("Обработка аудио и видео", labels, keys.indexOf(curKey).coerceAtLeast(0)) {
                     prefs.hwAcceleration = keys[it]
                     renderCategory(activeCategory)
                 }

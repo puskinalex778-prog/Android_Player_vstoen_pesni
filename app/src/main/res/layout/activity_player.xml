@@ -394,14 +394,20 @@
                 </LinearLayout>
             </LinearLayout>
 
-            <!-- EPG progress bar with start/end time (Photo 6 style) -->
+            <!-- Interactive EPG / Live Seek Progress Row (Photo 6 style — focusable with D-Pad Up, Left/Right seeks ±step!) -->
             <LinearLayout
                 android:id="@+id/liveProgressRow"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="10dp"
+                android:layout_marginTop="8dp"
+                android:background="@drawable/bg_focus_row"
+                android:clickable="true"
+                android:focusable="true"
                 android:gravity="center_vertical"
-                android:orientation="horizontal">
+                android:nextFocusDown="@id/btnActionPlayPause"
+                android:orientation="horizontal"
+                android:paddingHorizontal="8dp"
+                android:paddingVertical="8dp">
 
                 <TextView
                     android:id="@+id/tvLiveStartTime"
@@ -409,13 +415,14 @@
                     android:layout_height="wrap_content"
                     android:text=""
                     android:textColor="@color/text_secondary"
-                    android:textSize="13sp" />
+                    android:textSize="13sp"
+                    android:textStyle="bold" />
 
                 <ProgressBar
                     android:id="@+id/pbLiveEpg"
                     style="?android:attr/progressBarStyleHorizontal"
                     android:layout_width="0dp"
-                    android:layout_height="6dp"
+                    android:layout_height="8dp"
                     android:layout_marginHorizontal="10dp"
                     android:layout_weight="1"
                     android:max="100"
@@ -428,10 +435,11 @@
                     android:layout_height="wrap_content"
                     android:text=""
                     android:textColor="@color/text_secondary"
-                    android:textSize="13sp" />
+                    android:textSize="13sp"
+                    android:textStyle="bold" />
             </LinearLayout>
 
-            <!-- Seekbar (shown for Archive / VOD) -->
+            <!-- Seekbar (shown for Archive / VOD — focusable, Left/Right seeks ±step!) -->
             <LinearLayout
                 android:id="@+id/vodSeekContainer"
                 android:layout_width="match_parent"
@@ -447,7 +455,8 @@
                     android:layout_height="wrap_content"
                     android:text="00:00"
                     android:textColor="@color/text_primary"
-                    android:textSize="13sp" />
+                    android:textSize="13sp"
+                    android:textStyle="bold" />
 
                 <SeekBar
                     android:id="@+id/seekBarPlayer"
@@ -455,6 +464,8 @@
                     android:layout_height="wrap_content"
                     android:layout_marginHorizontal="8dp"
                     android:layout_weight="1"
+                    android:focusable="true"
+                    android:nextFocusDown="@id/btnActionPlayPause"
                     android:progressTint="@color/accent_cyan"
                     android:thumbTint="@color/accent_cyan" />
 
@@ -464,14 +475,15 @@
                     android:layout_height="wrap_content"
                     android:text="00:00"
                     android:textColor="@color/text_secondary"
-                    android:textSize="13sp" />
+                    android:textSize="13sp"
+                    android:textStyle="bold" />
             </LinearLayout>
 
-            <!-- LARGE Action Buttons Row (Photo 1 & 6 fix: big, clear, spacious TV buttons!) -->
+            <!-- LARGE Action Buttons Row (Photos 1, 3, 4, 5, 6, 7 style: Pause first, Menu, Info, Fav, Subtitles, Audio, Mini+EPG, Scale!) -->
             <HorizontalScrollView
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="12dp"
+                android:layout_marginTop="10dp"
                 android:scrollbars="none">
 
                 <LinearLayout
@@ -489,12 +501,133 @@
                         android:background="@drawable/bg_focus_button"
                         android:minHeight="48dp"
                         android:minWidth="0dp"
-                        android:paddingHorizontal="16dp"
+                        android:paddingHorizontal="18dp"
                         android:paddingVertical="10dp"
                         android:text="⏸ Пауза"
                         android:textAllCaps="false"
                         android:textColor="@color/white"
                         android:textSize="15sp" />
+
+                    <androidx.appcompat.widget.AppCompatButton
+                        android:id="@+id/btnActionMenu"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginEnd="8dp"
+                        android:background="@drawable/bg_focus_button"
+                        android:minHeight="48dp"
+                        android:minWidth="0dp"
+                        android:paddingHorizontal="16dp"
+                        android:paddingVertical="10dp"
+                        android:text="☰ Меню"
+                        android:textAllCaps="false"
+                        android:textColor="@color/white"
+                        android:textSize="15sp" />
+
+                    <androidx.appcompat.widget.AppCompatButton
+                        android:id="@+id/btnActionInfo"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginEnd="8dp"
+                        android:background="@drawable/bg_focus_button"
+                        android:minHeight="48dp"
+                        android:minWidth="0dp"
+                        android:paddingHorizontal="16dp"
+                        android:paddingVertical="10dp"
+                        android:text="ⓘ Инфо"
+                        android:textAllCaps="false"
+                        android:textColor="@color/accent_amber"
+                        android:textSize="15sp" />
+
+                    <androidx.appcompat.widget.AppCompatButton
+                        android:id="@+id/btnActionFavorite"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginEnd="8dp"
+                        android:background="@drawable/bg_focus_button"
+                        android:minHeight="48dp"
+                        android:minWidth="0dp"
+                        android:paddingHorizontal="16dp"
+                        android:paddingVertical="10dp"
+                        android:text="♥ Избранное"
+                        android:textAllCaps="false"
+                        android:textColor="@color/white"
+                        android:textSize="15sp" />
+
+                    <androidx.appcompat.widget.AppCompatButton
+                        android:id="@+id/btnActionSubtitles"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginEnd="8dp"
+                        android:background="@drawable/bg_focus_button"
+                        android:minHeight="48dp"
+                        android:minWidth="0dp"
+                        android:paddingHorizontal="16dp"
+                        android:paddingVertical="10dp"
+                        android:text="💬 Субтитры"
+                        android:textAllCaps="false"
+                        android:textColor="@color/white"
+                        android:textSize="15sp" />
+
+                    <androidx.appcompat.widget.AppCompatButton
+                        android:id="@+id/btnActionAudio"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginEnd="8dp"
+                        android:background="@drawable/bg_focus_button"
+                        android:minHeight="48dp"
+                        android:minWidth="0dp"
+                        android:paddingHorizontal="16dp"
+                        android:paddingVertical="10dp"
+                        android:text="🎵 Аудио"
+                        android:textAllCaps="false"
+                        android:textColor="@color/white"
+                        android:textSize="15sp" />
+
+                    <androidx.appcompat.widget.AppCompatButton
+                        android:id="@+id/btnActionSplitEpg"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginEnd="8dp"
+                        android:background="@drawable/bg_focus_button"
+                        android:minHeight="48dp"
+                        android:minWidth="0dp"
+                        android:paddingHorizontal="16dp"
+                        android:paddingVertical="10dp"
+                        android:text="◫ Мини + EPG"
+                        android:textAllCaps="false"
+                        android:textColor="@color/accent_cyan"
+                        android:textSize="15sp" />
+
+                    <androidx.appcompat.widget.AppCompatButton
+                        android:id="@+id/btnActionAspect"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginEnd="8dp"
+                        android:background="@drawable/bg_focus_button"
+                        android:minHeight="48dp"
+                        android:minWidth="0dp"
+                        android:paddingHorizontal="16dp"
+                        android:paddingVertical="10dp"
+                        android:text="⛶ Масштаб"
+                        android:textAllCaps="false"
+                        android:textColor="@color/white"
+                        android:textSize="15sp" />
+
+                    <androidx.appcompat.widget.AppCompatButton
+                        android:id="@+id/btnActionLiveNow"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginEnd="8dp"
+                        android:background="@drawable/bg_badge_live"
+                        android:minHeight="48dp"
+                        android:minWidth="0dp"
+                        android:paddingHorizontal="16dp"
+                        android:paddingVertical="10dp"
+                        android:text="● В эфир"
+                        android:textAllCaps="false"
+                        android:textColor="@color/white"
+                        android:textSize="15sp"
+                        android:visibility="gone" />
 
                     <androidx.appcompat.widget.AppCompatButton
                         android:id="@+id/btnActionChannels"
@@ -527,21 +660,6 @@
                         android:textSize="15sp" />
 
                     <androidx.appcompat.widget.AppCompatButton
-                        android:id="@+id/btnActionSplitEpg"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:layout_marginEnd="8dp"
-                        android:background="@drawable/bg_focus_button"
-                        android:minHeight="48dp"
-                        android:minWidth="0dp"
-                        android:paddingHorizontal="16dp"
-                        android:paddingVertical="10dp"
-                        android:text="◫ Мини + EPG"
-                        android:textAllCaps="false"
-                        android:textColor="@color/accent_cyan"
-                        android:textSize="15sp" />
-
-                    <androidx.appcompat.widget.AppCompatButton
                         android:id="@+id/btnActionRewind"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
@@ -569,82 +687,6 @@
                         android:text="⏩ +10с"
                         android:textAllCaps="false"
                         android:textColor="@color/accent_amber"
-                        android:textSize="15sp" />
-
-                    <androidx.appcompat.widget.AppCompatButton
-                        android:id="@+id/btnActionLiveNow"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:layout_marginEnd="8dp"
-                        android:background="@drawable/bg_badge_live"
-                        android:minHeight="48dp"
-                        android:minWidth="0dp"
-                        android:paddingHorizontal="16dp"
-                        android:paddingVertical="10dp"
-                        android:text="● В эфир"
-                        android:textAllCaps="false"
-                        android:textColor="@color/white"
-                        android:textSize="15sp"
-                        android:visibility="gone" />
-
-                    <androidx.appcompat.widget.AppCompatButton
-                        android:id="@+id/btnActionFavorite"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:layout_marginEnd="8dp"
-                        android:background="@drawable/bg_focus_button"
-                        android:minHeight="48dp"
-                        android:minWidth="0dp"
-                        android:paddingHorizontal="16dp"
-                        android:paddingVertical="10dp"
-                        android:text="★ Избранное"
-                        android:textAllCaps="false"
-                        android:textColor="@color/white"
-                        android:textSize="15sp" />
-
-                    <androidx.appcompat.widget.AppCompatButton
-                        android:id="@+id/btnActionAudio"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:layout_marginEnd="8dp"
-                        android:background="@drawable/bg_focus_button"
-                        android:minHeight="48dp"
-                        android:minWidth="0dp"
-                        android:paddingHorizontal="16dp"
-                        android:paddingVertical="10dp"
-                        android:text="🔊 Аудио"
-                        android:textAllCaps="false"
-                        android:textColor="@color/white"
-                        android:textSize="15sp" />
-
-                    <androidx.appcompat.widget.AppCompatButton
-                        android:id="@+id/btnActionSubtitles"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:layout_marginEnd="8dp"
-                        android:background="@drawable/bg_focus_button"
-                        android:minHeight="48dp"
-                        android:minWidth="0dp"
-                        android:paddingHorizontal="16dp"
-                        android:paddingVertical="10dp"
-                        android:text="💬 Субтитры"
-                        android:textAllCaps="false"
-                        android:textColor="@color/white"
-                        android:textSize="15sp" />
-
-                    <androidx.appcompat.widget.AppCompatButton
-                        android:id="@+id/btnActionAspect"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:layout_marginEnd="8dp"
-                        android:background="@drawable/bg_focus_button"
-                        android:minHeight="48dp"
-                        android:minWidth="0dp"
-                        android:paddingHorizontal="16dp"
-                        android:paddingVertical="10dp"
-                        android:text="📐 Масштаб"
-                        android:textAllCaps="false"
-                        android:textColor="@color/white"
                         android:textSize="15sp" />
 
                     <androidx.appcompat.widget.AppCompatButton

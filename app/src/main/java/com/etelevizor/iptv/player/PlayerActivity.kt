@@ -12,10 +12,15 @@ import android.os.Handler
 import android.os.Looper
 import android.util.Rational
 import android.view.KeyEvent
+import android.view.MotionEvent
 import android.view.View
 import android.view.WindowManager
+import android.widget.LinearLayout
+import android.widget.ScrollView
 import android.widget.SeekBar
+import android.widget.TextView
 import android.widget.Toast
+import com.etelevizor.iptv.ui.SearchActivity
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
@@ -129,6 +134,8 @@ class PlayerActivity : BaseActivity(), DualPlayerListener {
     private var cachedDrawerPrograms: List<EpgProgram> = emptyList()
 
     private var isOsdVisible = true
+    private var isOsdInteractive = false
+    private var isPopupOpen = false
     private var isScreenLocked = false
     private var isSeeking = false
     private var lastBackPressMs = 0L
@@ -278,7 +285,11 @@ class PlayerActivity : BaseActivity(), DualPlayerListener {
                     closeDrawers()
                     return
                 }
-                setOsdVisible(!isOsdVisible)
+                if (isOsdVisible) {
+                    setOsdVisible(false)
+                } else {
+                    setOsdVisible(true, interactive = true)
+                }
             }
 
             override fun onDoubleTapLeft() {
@@ -359,6 +370,8 @@ class PlayerActivity : BaseActivity(), DualPlayerListener {
     // ==================== BUTTONS & OSD ACTIONS ====================
     private fun setupButtons() {
         binding.btnPlayerBack.setOnClickListener { finish() }
+        binding.btnActionMenu.setOnClickListener { showQuickRemoteMenu() }
+        binding.btnActionInfo.setOnClickListener { showStreamInfoDialog() }
         binding.btnActionChannels.setOnClickListener { openChannelsDrawer() }
         binding.btnActionEpg.setOnClickListener { openEpgDrawer() }
         binding.btnActionSplitEpg.setOnClickListener { toggleSplitEpgMode() }
@@ -382,13 +395,26 @@ class PlayerActivity : BaseActivity(), DualPlayerListener {
             performSmartSeek(+prefs.seekStepSeconds)
             scheduleHideOsd()
         }
+        binding.liveProgressRow.setOnClickListener {
+            val playing = engine.togglePlayPause()
+            updatePlayPauseButton(playing)
+            showGesturePill(if (playing) "▶ Воспроизведение" else "⏸ Пауза")
+            scheduleHideOsd()
+        }
+        binding.liveProgressRow.setOnFocusChangeListener { _, hasFocus ->
+            if (hasFocus) {
+                val s = prefs.seekStepSeconds
+                showGesturePill("◀ -${s}с  •  Перемотка  •  +${s}с ▶")
+                scheduleHideOsd()
+            }
+        }
         binding.btnActionLiveNow.setOnClickListener {
             playChannelAt(currentIndex, null)
             showGesturePill("● Прямой эфир")
         }
         binding.btnActionPlayPause.setOnClickListener {
             val playing = engine.togglePlayPause()
-            binding.btnActionPlayPause.text = if (playing) "Пауза" else "Играть"
+            updatePlayPauseButton(playing)
             scheduleHideOsd()
         }
         binding.btnDrawerTabLive.setOnClickListener {
@@ -644,6 +670,7 @@ class PlayerActivity : BaseActivity(), DualPlayerListener {
             if (prefs.showChannelNumbers && ch.contentType == ContentType.LIVE) View.VISIBLE else View.GONE
         binding.tvPlayerChannelNumber.text = ch.number.toString()
         binding.tvPlayerChannelName.text = ch.name
+        updatePlayPauseButton(true)
 
         if (ch.logoUrl.isNotBlank() && prefs.showChannelLogos && !isFinishing && !isDestroyed) {
             Glide.with(this)
@@ -663,7 +690,7 @@ class PlayerActivity : BaseActivity(), DualPlayerListener {
                 binding.tvPlayerBadge.setBackgroundResource(R.drawable.bg_badge_orange)
                 binding.tvPlayerProgramNow.text = archiveTitle
                 binding.tvPlayerProgramNext.text = "Архив / Таймшифт • Влево/Вправо: ±${prefs.seekStepSeconds}с • Кнопка «● В эфир» вернёт прямой эфир"
-                binding.pbLiveEpg.visibility = View.GONE
+                binding.liveProgressRow.visibility = View.GONE
                 binding.vodSeekContainer.visibility = View.VISIBLE
                 binding.btnActionLiveNow.visibility = View.VISIBLE
             }
@@ -672,13 +699,14 @@ class PlayerActivity : BaseActivity(), DualPlayerListener {
                 binding.tvPlayerBadge.setBackgroundResource(R.drawable.bg_badge_archive)
                 binding.tvPlayerProgramNow.text = ch.group
                 binding.tvPlayerProgramNext.text = ch.plot.take(120)
-                binding.pbLiveEpg.visibility = View.GONE
+                binding.liveProgressRow.visibility = View.GONE
                 binding.vodSeekContainer.visibility = View.VISIBLE
                 binding.btnActionLiveNow.visibility = View.GONE
             }
             else -> {
                 binding.tvPlayerBadge.text = "● В ЭФИРЕ"
                 binding.tvPlayerBadge.setBackgroundResource(R.drawable.bg_badge_green)
+                binding.liveProgressRow.visibility = View.VISIBLE
                 binding.vodSeekContainer.visibility = View.GONE
                 binding.btnActionLiveNow.visibility = View.GONE
                 updateLiveEpgInfo(ch)
@@ -693,20 +721,22 @@ class PlayerActivity : BaseActivity(), DualPlayerListener {
         val now = System.currentTimeMillis()
         val nowNext = app.repository.getNowNextCached(ch)
         val cur = nowNext.current
+        val step = prefs.seekStepSeconds
+        binding.liveProgressRow.visibility = View.VISIBLE
         if (cur != null) {
             binding.tvPlayerProgramNow.text = cur.title
             binding.tvLiveStartTime.text = DeviceModeHelper.formatTime(cur.startTimeMs)
             binding.tvLiveEndTime.text = DeviceModeHelper.formatTime(cur.endTimeMs)
             binding.tvPlayerElapsedTime.text = DeviceModeHelper.formatDuration((now - cur.startTimeMs).coerceAtLeast(0L))
-            binding.liveProgressRow.visibility = if (prefs.showEpgProgress) View.VISIBLE else View.GONE
-            binding.pbLiveEpg.visibility = if (prefs.showEpgProgress) View.VISIBLE else View.GONE
+            binding.pbLiveEpg.visibility = View.VISIBLE
             binding.pbLiveEpg.progress = cur.progressPercent(now)
         } else {
             binding.tvPlayerProgramNow.text = ch.group
-            binding.tvLiveStartTime.text = ""
-            binding.tvLiveEndTime.text = ""
+            binding.tvLiveStartTime.text = "◀ -${step}с"
+            binding.tvLiveEndTime.text = "+${step}с ▶"
             binding.tvPlayerElapsedTime.text = ""
-            binding.liveProgressRow.visibility = View.GONE
+            binding.pbLiveEpg.visibility = View.VISIBLE
+            binding.pbLiveEpg.progress = 100
         }
 
         val nxt = nowNext.next
@@ -719,8 +749,12 @@ class PlayerActivity : BaseActivity(), DualPlayerListener {
         if (isSplitEpgMode) refreshSplitEpgPanel()
     }
 
+    private fun updatePlayPauseButton(isPlaying: Boolean) {
+        binding.btnActionPlayPause.text = if (isPlaying) "⏸ Пауза" else "▶ Играть"
+    }
+
     private fun updateFavoriteButton(ch: Channel) {
-        binding.btnActionFavorite.text = if (prefs.isFavorite(ch.id)) "★ В избранном" else "☆ Избранное"
+        binding.btnActionFavorite.text = if (prefs.isFavorite(ch.id)) "♥ В избранном" else "♡ Избранное"
     }
 
     private fun updateClockAndProgress() {
@@ -1101,19 +1135,44 @@ class PlayerActivity : BaseActivity(), DualPlayerListener {
         }
     }
 
-    // ==================== OSD VISIBILITY ====================
-    private fun setOsdVisible(visible: Boolean) {
+        // ==================== OSD VISIBILITY & 10s INACTIVITY AUTO-HIDE ====================
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        if (isOsdVisible && !isPopupOpen) {
+            scheduleHideOsd()
+        }
+        return super.dispatchKeyEvent(event)
+    }
+
+    override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
+        if (isOsdVisible && !isPopupOpen) {
+            scheduleHideOsd()
+        }
+        return super.dispatchTouchEvent(ev)
+    }
+
+    private fun setOsdVisible(visible: Boolean, interactive: Boolean = false) {
         isOsdVisible = visible
+        isOsdInteractive = visible && interactive
         binding.osdContainer.visibility = if (visible) View.VISIBLE else View.GONE
         handler.removeCallbacks(hideOsdRunnable)
         if (visible) {
+            if (interactive) {
+                binding.btnActionPlayPause.post {
+                    binding.btnActionPlayPause.requestFocus()
+                }
+            }
             scheduleHideOsd()
         }
     }
 
     private fun scheduleHideOsd() {
         handler.removeCallbacks(hideOsdRunnable)
-        val timeoutMs = prefs.osdTimeoutSeconds.coerceIn(2, 30) * 1000L
+        if (isPopupOpen || isSeeking) return
+        val timeoutMs = if (isOsdInteractive) {
+            prefs.osdTimeoutSeconds.coerceIn(5, 60) * 1000L
+        } else {
+            4_500L // Brief info banner on channel zapping
+        }
         handler.postDelayed(hideOsdRunnable, timeoutMs)
     }
 
@@ -1251,11 +1310,47 @@ class PlayerActivity : BaseActivity(), DualPlayerListener {
             return super.onKeyDown(keyCode, event)
         }
 
-        // ALWAYS allow DPAD_UP / DPAD_DOWN to switch channels (even while bottom OSD is visible!)
-        // unless the user explicitly remapped Up/Down to something else in Settings.
-        if ((keyCode == KeyEvent.KEYCODE_DPAD_UP || keyCode == KeyEvent.KEYCODE_DPAD_DOWN) &&
-            !binding.seekBarPlayer.hasFocus()
-        ) {
+        // INTERACTIVE BOTTOM OSD (opened via OK button — Televizo-style navigation!):
+        // - Progress bar focused: LEFT/RIGHT seeks ±step (from Settings, default 10s), DOWN -> buttons row
+        // - Buttons row focused: LEFT/RIGHT moves across buttons (Pause, Menu, Info, Fav, Subtitles, Audio...), UP -> Progress bar!
+        if (isOsdVisible && isOsdInteractive) {
+            scheduleHideOsd()
+            val progressFocused = binding.liveProgressRow.hasFocus() || binding.seekBarPlayer.hasFocus()
+            if (progressFocused) {
+                when (keyCode) {
+                    KeyEvent.KEYCODE_DPAD_LEFT -> {
+                        performSmartSeek(-prefs.seekStepSeconds)
+                        return true
+                    }
+                    KeyEvent.KEYCODE_DPAD_RIGHT -> {
+                        performSmartSeek(+prefs.seekStepSeconds)
+                        return true
+                    }
+                    KeyEvent.KEYCODE_DPAD_DOWN -> {
+                        binding.btnActionPlayPause.requestFocus()
+                        return true
+                    }
+                    KeyEvent.KEYCODE_DPAD_UP -> {
+                        return true
+                    }
+                }
+            } else if (keyCode == KeyEvent.KEYCODE_DPAD_UP) {
+                if (binding.vodSeekContainer.visibility == View.VISIBLE) {
+                    binding.seekBarPlayer.requestFocus()
+                } else {
+                    binding.liveProgressRow.visibility = View.VISIBLE
+                    binding.liveProgressRow.requestFocus()
+                }
+                return true
+            } else if (keyCode == KeyEvent.KEYCODE_DPAD_DOWN) {
+                return true
+            }
+            return super.onKeyDown(keyCode, event)
+        }
+
+        // OSD is hidden OR in brief non-interactive channel-zapping banner mode:
+        // DPAD_UP / DPAD_DOWN ALWAYS switch channels immediately!
+        if (keyCode == KeyEvent.KEYCODE_DPAD_UP || keyCode == KeyEvent.KEYCODE_DPAD_DOWN) {
             when (prefs.remoteUpDownAction) {
                 "list" -> {
                     openChannelsDrawer()
@@ -1266,7 +1361,7 @@ class PlayerActivity : BaseActivity(), DualPlayerListener {
                     return true
                 }
                 "televizo" -> {
-                    if (keyCode == KeyEvent.KEYCODE_DPAD_UP) setOsdVisible(true) else openChannelsDrawer()
+                    if (keyCode == KeyEvent.KEYCODE_DPAD_UP) setOsdVisible(true, interactive = true) else openChannelsDrawer()
                     return true
                 }
                 else -> {
@@ -1277,13 +1372,7 @@ class PlayerActivity : BaseActivity(), DualPlayerListener {
             }
         }
 
-        // If OSD is visible and user navigates buttons horizontally with Left/Right/OK, let D-Pad move across OSD buttons
-        if (isOsdVisible) {
-            scheduleHideOsd()
-            return super.onKeyDown(keyCode, event)
-        }
-
-        // OSD is hidden -> apply customizable TV remote shortcuts!
+        // OSD is hidden or banner-only -> apply customizable TV remote shortcuts!
         val isSeekableContent = isArchiveMode || currentChannel().contentType != ContentType.LIVE
         when (keyCode) {
             KeyEvent.KEYCODE_DPAD_LEFT -> {
@@ -1306,7 +1395,7 @@ class PlayerActivity : BaseActivity(), DualPlayerListener {
                 }
                 when (prefs.remoteRightAction) {
                     "seek_forward" -> performSmartSeek(+prefs.seekStepSeconds)
-                    "info" -> setOsdVisible(true)
+                    "info" -> setOsdVisible(true, interactive = true)
                     "channel_next" -> switchChannelBy(+1)
                     else -> openEpgDrawer()
                 }
@@ -1329,7 +1418,7 @@ class PlayerActivity : BaseActivity(), DualPlayerListener {
     }
 
     override fun onKeyUp(keyCode: Int, event: KeyEvent): Boolean {
-        if (!isAnyDrawerOpen() && !isOsdVisible &&
+        if (!isAnyDrawerOpen() && (!isOsdVisible || !isOsdInteractive) &&
             (keyCode == KeyEvent.KEYCODE_DPAD_CENTER || keyCode == KeyEvent.KEYCODE_ENTER) &&
             !event.isCanceled
         ) {
@@ -1337,11 +1426,12 @@ class PlayerActivity : BaseActivity(), DualPlayerListener {
                 "list" -> openChannelsDrawer()
                 "pause" -> {
                     val playing = engine.togglePlayPause()
+                    updatePlayPauseButton(playing)
                     showGesturePill(if (playing) "▶ Воспроизведение" else "⏸ Пауза")
                 }
                 else -> {
-                    setOsdVisible(true)
-                    binding.btnActionChannels.requestFocus()
+                    // Open full interactive bottom menu with Pause focused + 10s inactivity auto-hide!
+                    setOsdVisible(true, interactive = true)
                 }
             }
             return true
@@ -1398,65 +1488,218 @@ class PlayerActivity : BaseActivity(), DualPlayerListener {
         )
     }
 
-    // ==================== QUICK DIALOGS IN PLAYER ====================
+    // ==================== QUICK DIALOGS IN PLAYER (PHOTOS 1–6) ====================
+    private fun showTrackedDialog(builder: MaterialAlertDialogBuilder) {
+        isPopupOpen = true
+        handler.removeCallbacks(hideOsdRunnable)
+        val dlg = builder.create()
+        dlg.setOnDismissListener {
+            isPopupOpen = false
+            if (isOsdVisible) scheduleHideOsd()
+        }
+        dlg.show()
+    }
+
+    private fun decoderModeShortLabel(): String = when (prefs.hwAcceleration) {
+        "prefer_hw", "full", "decoding" -> "Предпочитать аппаратное"
+        "prefer_sw" -> "Предпочитать программное"
+        "only_sw", "software" -> "Только программное"
+        else -> "Авто (HW + FFmpeg звук)"
+    }
+
     private fun showQuickRemoteMenu() {
         val ch = currentChannel()
-        val favLabel = if (prefs.isFavorite(ch.id)) "Убрать из Избранного ★" else "Добавить в Избранное ☆"
+        val favLabel = if (prefs.isFavorite(ch.id)) "♥ Убрать из Избранного" else "♡ Добавить в Избранное"
         val items = arrayOf(
-            "Список каналов",
-            "Телепрограмма и Архив (EPG)",
+            "🔍 Полный поиск",
+            "📺 Список каналов",
+            "📅 Программа передач (EPG)",
+            "📐 Масштаб видео (${engine.getAspectRatio().label})",
+            "🎞 Обработка аудио и видео (${decoderModeShortLabel()})",
+            "⚡ Движок плеера (${engine.activeEngine.label})",
+            "🎵 Аудиодорожки",
+            "💬 Субтитры",
+            "ⓘ Информация о потоке и описание",
             favLabel,
-            "Предыдущий канал",
-            "Аудиодорожка",
-            "Субтитры",
-            "Соотношение сторон (${engine.getAspectRatio().label})",
-            "Движок плеера (${engine.activeEngine.label})",
-            "Скорость воспроизведения (VOD / Архив)",
-            "Таймер сна",
-            "Открыть во внешнем плеере",
-            "Настройки Е-Телевизёр"
+            "⏱ Скорость воспроизведения (VOD / Архив)",
+            "💤 Таймер сна",
+            "↗ Внешний плеер",
+            "⚙ Настройки Е-Телевизёр"
         )
-        MaterialAlertDialogBuilder(this)
-            .setTitle(ch.name)
-            .setItems(items) { _, which ->
-                when (which) {
-                    0 -> openChannelsDrawer()
-                    1 -> openEpgDrawer()
-                    2 -> {
-                        val added = prefs.toggleFavorite(ch.id)
-                        updateFavoriteButton(ch)
-                        Toast.makeText(this, if (added) "В Избранном ★" else "Удалено из Избранного", Toast.LENGTH_SHORT).show()
+        showTrackedDialog(
+            MaterialAlertDialogBuilder(this)
+                .setTitle(ch.name)
+                .setItems(items) { _, which ->
+                    when (which) {
+                        0 -> startActivity(Intent(this, SearchActivity::class.java))
+                        1 -> openChannelsDrawer()
+                        2 -> openEpgDrawer()
+                        3 -> showAspectRatioDialog()
+                        4 -> showDecoderProcessingDialog()
+                        5 -> showEngineDialog()
+                        6 -> showAudioTracksDialog()
+                        7 -> showSubtitlesDialog()
+                        8 -> showStreamInfoDialog()
+                        9 -> {
+                            val added = prefs.toggleFavorite(ch.id)
+                            updateFavoriteButton(ch)
+                            Toast.makeText(this, if (added) "В Избранном ♥" else "Удалено из Избранного", Toast.LENGTH_SHORT).show()
+                        }
+                        10 -> showSpeedDialog()
+                        11 -> Dialogs.showSleepTimerDialog(this, 0) { setSleepTimer(it) }
+                        12 -> DualPlayerEngine.openInExternalPlayer(this, ch.streamUrl, ch.name)
+                        13 -> startActivity(Intent(this, SettingsActivity::class.java))
                     }
-                    3 -> switchToPreviousChannel()
-                    4 -> showAudioTracksDialog()
-                    5 -> showSubtitlesDialog()
-                    6 -> showAspectRatioDialog()
-                    7 -> showEngineDialog()
-                    8 -> showSpeedDialog()
-                    9 -> Dialogs.showSleepTimerDialog(this, 0) { setSleepTimer(it) }
-                    10 -> DualPlayerEngine.openInExternalPlayer(this, ch.streamUrl, ch.name)
-                    11 -> startActivity(Intent(this, SettingsActivity::class.java))
                 }
-            }
-            .show()
+        )
+    }
+
+    private fun showDecoderProcessingDialog() {
+        val keys = listOf("auto", "prefer_hw", "prefer_sw", "only_sw")
+        val labels = arrayOf(
+            "Авто (HW видео + FFmpeg звук — Рекомендуется)",
+            "Предпочитать аппаратное",
+            "Предпочитать программное",
+            "Только программное"
+        )
+        val curKey = when (prefs.hwAcceleration) {
+            "full", "decoding" -> "prefer_hw"
+            "software" -> "only_sw"
+            else -> prefs.hwAcceleration
+        }
+        val selected = keys.indexOf(curKey).coerceAtLeast(0)
+        val autoAudioLabel = if (prefs.autoAudioRecovery) "Автоподбор звука: ВКЛ" else "Автоподбор звука: ВЫКЛ"
+        showTrackedDialog(
+            MaterialAlertDialogBuilder(this)
+                .setTitle("Обработка аудио и видео")
+                .setSingleChoiceItems(labels, selected) { d, which ->
+                    prefs.hwAcceleration = keys[which]
+                    engine.recreateWithCurrentSettings()
+                    showGesturePill("🎞 ${decoderModeShortLabel()}")
+                    d.dismiss()
+                }
+                .setNeutralButton(autoAudioLabel) { _, _ ->
+                    prefs.autoAudioRecovery = !prefs.autoAudioRecovery
+                    Toast.makeText(
+                        this,
+                        if (prefs.autoAudioRecovery) "Автоподбор звука при тишине включён" else "Автоподбор звука выключен",
+                        Toast.LENGTH_SHORT
+                    ).show()
+                }
+                .setNegativeButton("Закрыть", null)
+        )
+    }
+
+    private fun showStreamInfoDialog() {
+        val ch = currentChannel()
+        val nowNext = app.repository.getNowNextCached(ch)
+        val cur = nowNext.current
+        val nxt = nowNext.next
+        val dp = resources.displayMetrics.density
+        val theme = prefs.appTheme
+
+        val container = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding((20 * dp).toInt(), (16 * dp).toInt(), (20 * dp).toInt(), (16 * dp).toInt())
+            setBackgroundColor(theme.surfaceColor)
+        }
+
+        val titleText = when {
+            isArchiveMode && archiveTitle.isNotBlank() -> archiveTitle
+            cur != null -> cur.title
+            else -> ch.name
+        }
+        container.addView(TextView(this).apply {
+            text = titleText
+            textSize = 20f
+            setTypeface(null, android.graphics.Typeface.BOLD)
+            setTextColor(theme.accentColor)
+        })
+
+        val timeMeta = when {
+            cur != null -> "${ch.name} • ${DeviceModeHelper.formatTime(cur.startTimeMs)} — ${DeviceModeHelper.formatTime(cur.endTimeMs)}"
+            else -> "${ch.name} • ${ch.group}"
+        }
+        container.addView(TextView(this).apply {
+            text = timeMeta
+            textSize = 14f
+            setTextColor(getColor(R.color.text_secondary))
+            setPadding(0, (4 * dp).toInt(), 0, (12 * dp).toInt())
+        })
+
+        // Quality section (Photo 5)
+        container.addView(TextView(this).apply {
+            text = "Качество"
+            textSize = 16f
+            setTypeface(null, android.graphics.Typeface.BOLD)
+            setTextColor(getColor(R.color.white))
+        })
+        container.addView(TextView(this).apply {
+            text = engine.lastStats.detailedQualityText()
+            textSize = 15f
+            setTextColor(getColor(R.color.text_primary))
+            setPadding(0, (4 * dp).toInt(), 0, (14 * dp).toInt())
+        })
+
+        // Description section (Photo 5)
+        container.addView(TextView(this).apply {
+            text = "Описание"
+            textSize = 16f
+            setTypeface(null, android.graphics.Typeface.BOLD)
+            setTextColor(getColor(R.color.white))
+        })
+        val descText = when {
+            !cur?.description.isNullOrBlank() -> cur!!.description
+            ch.plot.isNotBlank() -> ch.plot
+            else -> "Описание передачи отсутствует в телепрограмме (EPG) для этого канала."
+        }
+        container.addView(TextView(this).apply {
+            text = descText
+            textSize = 15f
+            setLineSpacing(4 * dp, 1.0f)
+            setTextColor(getColor(R.color.text_primary))
+            setPadding(0, (6 * dp).toInt(), 0, (10 * dp).toInt())
+        })
+
+        if (nxt != null) {
+            container.addView(TextView(this).apply {
+                text = "Далее в ${DeviceModeHelper.formatTime(nxt.startTimeMs)}: ${nxt.title}"
+                textSize = 14f
+                setTextColor(theme.accentColor)
+                setPadding(0, (6 * dp).toInt(), 0, 0)
+            })
+        }
+
+        val scroll = ScrollView(this).apply {
+            isFocusable = true
+            addView(container)
+        }
+
+        showTrackedDialog(
+            MaterialAlertDialogBuilder(this)
+                .setView(scroll)
+                .setPositiveButton("Закрыть", null)
+        )
     }
 
     private fun showAudioTracksDialog() {
         val tracks = engine.getAudioTracks()
         if (tracks.isEmpty()) {
-            Toast.makeText(this, "Дополнительных аудиодорожек нет", Toast.LENGTH_SHORT).show()
+            Toast.makeText(this, "Аудиодорожки не обнаружены или поток ещё загружается", Toast.LENGTH_SHORT).show()
             return
         }
         val labels = tracks.map { it.label }.toTypedArray()
         val selected = tracks.indexOfFirst { it.isSelected }.coerceAtLeast(0)
-        MaterialAlertDialogBuilder(this)
-            .setTitle("Аудиодорожка")
-            .setSingleChoiceItems(labels, selected) { d, which ->
-                engine.selectAudioTrack(tracks[which])
-                d.dismiss()
-            }
-            .setNegativeButton("Отмена", null)
-            .show()
+        showTrackedDialog(
+            MaterialAlertDialogBuilder(this)
+                .setTitle("Аудиодорожки")
+                .setSingleChoiceItems(labels, selected) { d, which ->
+                    engine.selectAudioTrack(tracks[which])
+                    showGesturePill("🎵 ${tracks[which].label}")
+                    d.dismiss()
+                }
+                .setNegativeButton("Закрыть", null)
+        )
     }
 
     private fun showSubtitlesDialog() {
@@ -1467,58 +1710,63 @@ class PlayerActivity : BaseActivity(), DualPlayerListener {
         }
         val labels = tracks.map { it.label }.toTypedArray()
         val selected = tracks.indexOfFirst { it.isSelected }.coerceAtLeast(0)
-        MaterialAlertDialogBuilder(this)
-            .setTitle("Субтитры")
-            .setSingleChoiceItems(labels, selected) { d, which ->
-                engine.selectSubtitleTrack(tracks[which])
-                d.dismiss()
-            }
-            .setNegativeButton("Отмена", null)
-            .show()
+        showTrackedDialog(
+            MaterialAlertDialogBuilder(this)
+                .setTitle("Субтитры")
+                .setSingleChoiceItems(labels, selected) { d, which ->
+                    engine.selectSubtitleTrack(tracks[which])
+                    showGesturePill("💬 ${tracks[which].label}")
+                    d.dismiss()
+                }
+                .setNegativeButton("Закрыть", null)
+        )
     }
 
     private fun showAspectRatioDialog() {
         val modes = AspectRatioMode.entries
         val labels = modes.map { it.label }.toTypedArray()
         val selected = modes.indexOf(engine.getAspectRatio()).coerceAtLeast(0)
-        MaterialAlertDialogBuilder(this)
-            .setTitle("Соотношение сторон")
-            .setSingleChoiceItems(labels, selected) { d, which ->
-                val mode = modes[which]
-                engine.applyAspectRatio(mode)
-                showGesturePill("📐 ${mode.label}")
-                d.dismiss()
-            }
-            .setNegativeButton("Отмена", null)
-            .show()
+        showTrackedDialog(
+            MaterialAlertDialogBuilder(this)
+                .setTitle("Масштаб видео")
+                .setSingleChoiceItems(labels, selected) { d, which ->
+                    val mode = modes[which]
+                    engine.applyAspectRatio(mode)
+                    showGesturePill("📐 ${mode.label}")
+                    d.dismiss()
+                }
+                .setNegativeButton("Отмена", null)
+        )
     }
 
     private fun showEngineDialog() {
         val engines = PlayerEngineType.entries
         val labels = engines.map { it.label }.toTypedArray()
         val selected = engines.indexOf(engine.activeEngine).coerceAtLeast(0)
-        MaterialAlertDialogBuilder(this)
-            .setTitle("Выбор движка плеера")
-            .setSingleChoiceItems(labels, selected) { d, which ->
-                val chosen = engines[which]
-                engine.switchEngine(chosen)
-                showGesturePill("⚙ ${chosen.label}")
-                d.dismiss()
-            }
-            .setNegativeButton("Отмена", null)
-            .show()
+        showTrackedDialog(
+            MaterialAlertDialogBuilder(this)
+                .setTitle("Выбор движка плеера")
+                .setSingleChoiceItems(labels, selected) { d, which ->
+                    val chosen = engines[which]
+                    engine.switchEngine(chosen)
+                    showGesturePill("⚙ ${chosen.label}")
+                    d.dismiss()
+                }
+                .setNegativeButton("Отмена", null)
+        )
     }
 
     private fun showSpeedDialog() {
         val speeds = floatArrayOf(0.5f, 0.75f, 1.0f, 1.25f, 1.5f, 2.0f)
         val labels = arrayOf("0.5x", "0.75x", "1.0x (Обычная)", "1.25x", "1.5x", "2.0x")
-        MaterialAlertDialogBuilder(this)
-            .setTitle("Скорость воспроизведения")
-            .setItems(labels) { _, which ->
-                engine.setPlaybackSpeed(speeds[which])
-                showGesturePill("⏱ ${labels[which]}")
-            }
-            .show()
+        showTrackedDialog(
+            MaterialAlertDialogBuilder(this)
+                .setTitle("Скорость воспроизведения")
+                .setItems(labels) { _, which ->
+                    engine.setPlaybackSpeed(speeds[which])
+                    showGesturePill("⏱ ${labels[which]}")
+                }
+        )
     }
 
     private fun setSleepTimer(minutes: Int) {
@@ -1570,7 +1818,7 @@ class PlayerActivity : BaseActivity(), DualPlayerListener {
     }
 
     override fun onPlayingChanged(isPlaying: Boolean) {
-        binding.btnActionPlayPause.text = if (isPlaying) "Пауза" else "Играть"
+        updatePlayPauseButton(isPlaying)
     }
 
     override fun onPlaybackEnded() {

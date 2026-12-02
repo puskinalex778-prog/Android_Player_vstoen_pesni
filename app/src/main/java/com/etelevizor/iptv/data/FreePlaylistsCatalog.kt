@@ -43,11 +43,86 @@ object FreePlaylistsCatalog {
             recommendedEpgUrl = "http://gabbarit.drm-play.com/epg_lite.xml.gz"
         ),
         FreePlaylistPreset(
+            title = "🎬 Dimonovich ФИЛЬМЫ (FILMS.m3u, самообновляемый)",
+            subtitle = "Подборка киноканалов и фильмовых потоков от Dimonovich",
+            region = "Кино / Фильмы / Россия / Dimonovich",
+            url = "https://raw.githubusercontent.com/Dimonovich/TV/Dimonovich/FREE/FILMS.m3u",
+            recommendedEpgUrl = "https://cineman.su/epg/epg_cineman.xml.gz"
+        ),
+        FreePlaylistPreset(
+            title = "🌍 Dimonovich ЗАРУБЕЖНЫЕ (ZARUB)",
+            subtitle = "Зарубежные телеканалы из коллекции Dimonovich",
+            region = "Зарубежные / Мир / Dimonovich",
+            url = "https://raw.githubusercontent.com/Dimonovich/TV/Dimonovich/FREE/ZARUB",
+            recommendedEpgUrl = "http://gabbarit.drm-play.com/epg_lite.xml.gz"
+        ),
+        FreePlaylistPreset(
+            title = "📻 Dimonovich РАДИО (RADIO.m3u — все станции)",
+            subtitle = "Российские и зарубежные онлайн-радиостанции",
+            region = "Радио / Музыка / Россия / Dimonovich",
+            url = "https://raw.githubusercontent.com/Dimonovich/TV/Dimonovich/FREE/RADIO.m3u"
+        ),
+        FreePlaylistPreset(
+            title = "📻 Dimonovich РАДИО по жанрам (RADIO_GENRES.m3u)",
+            subtitle = "Радиостанции, рассортированные по музыкальным жанрам",
+            region = "Радио / Музыка / Жанры / Dimonovich",
+            url = "https://raw.githubusercontent.com/Dimonovich/TV/Dimonovich/FREE/RADIO_GENRES.m3u"
+        ),
+        FreePlaylistPreset(
             title = "🇷🇺 NGRCH IPTV Россия (подборка РФ каналов)",
             subtitle = "Российские телеканалы с привязкой телепрограммы EPG",
             region = "Россия / РФ / Русский / NGRCH",
             url = "https://ngrch.github.io/iptv/ru.m3u",
             recommendedEpgUrl = "https://iptvx.one/epg/epg_lite.xml.gz"
+        ),
+        FreePlaylistPreset(
+            title = "🧸 NGRCH Мультфильмы (cartoons.m3u)",
+            subtitle = "Детские и анимационные телеканалы на русском",
+            region = "Детские / Мультфильмы / Россия / NGRCH",
+            url = "https://raw.githubusercontent.com/ngrch/iptv/main/cartoons.m3u",
+            recommendedEpgUrl = "http://gabbarit.drm-play.com/epg_lite.xml.gz"
+        ),
+        FreePlaylistPreset(
+            title = "🎵 NGRCH Музыкальные каналы (music.m3u)",
+            subtitle = "Музыкальные клипы и ТВ-каналы",
+            region = "Музыка / Россия / NGRCH",
+            url = "https://raw.githubusercontent.com/ngrch/iptv/main/music.m3u",
+            recommendedEpgUrl = "http://gabbarit.drm-play.com/epg_lite.xml.gz"
+        ),
+        FreePlaylistPreset(
+            title = "✅ Romaxa55 Россия (ежедневная автопроверка рабочих потоков)",
+            subtitle = "Автоматически проверенные живые каналы РФ (обновляется ежедневно)",
+            region = "Россия / РФ / Русский / Romaxa55 / Проверенные",
+            url = "https://raw.githubusercontent.com/Romaxa55/world_ip_tv/master/output/ru.m3u",
+            recommendedEpgUrl = "http://gabbarit.drm-play.com/epg_lite.xml.gz"
+        ),
+        FreePlaylistPreset(
+            title = "✅ Romaxa55 Беларусь (ежедневная автопроверка)",
+            subtitle = "Проверенные рабочие каналы Беларуси",
+            region = "СНГ / Беларусь / Romaxa55",
+            url = "https://raw.githubusercontent.com/Romaxa55/world_ip_tv/master/output/by.m3u",
+            recommendedEpgUrl = "http://gabbarit.drm-play.com/epg_lite.xml.gz"
+        ),
+        FreePlaylistPreset(
+            title = "✅ Romaxa55 Казахстан (ежедневная автопроверка)",
+            subtitle = "Проверенные рабочие каналы Казахстана",
+            region = "СНГ / Казахстан / Romaxa55",
+            url = "https://raw.githubusercontent.com/Romaxa55/world_ip_tv/master/output/kz.m3u",
+            recommendedEpgUrl = "http://gabbarit.drm-play.com/epg_lite.xml.gz"
+        ),
+        FreePlaylistPreset(
+            title = "✅ Romaxa55 США (ежедневная автопроверка)",
+            subtitle = "Проверенные рабочие американские телеканалы",
+            region = "Зарубежные / США / USA / Romaxa55",
+            url = "https://raw.githubusercontent.com/Romaxa55/world_ip_tv/master/output/us.m3u",
+            recommendedEpgUrl = "https://epgshare01.online/epgshare01/epg_ripper_US1.xml.gz"
+        ),
+        FreePlaylistPreset(
+            title = "✅ Romaxa55 Германия (ежедневная автопроверка)",
+            subtitle = "Проверенные рабочие немецкие каналы",
+            region = "Зарубежные / Германия / Europe / Romaxa55",
+            url = "https://raw.githubusercontent.com/Romaxa55/world_ip_tv/master/output/de.m3u",
+            recommendedEpgUrl = "https://epgshare01.online/epgshare01/epg_ripper_DE1.xml.gz"
         ),
         FreePlaylistPreset(
             title = "🇷🇺 Free-TV Россия (проверенные открытые потоки)",
@@ -176,6 +251,54 @@ object FreePlaylistsCatalog {
             subtitle = "Познавательные и научные каналы",
             region = "Жанры / Документальные / Documentary",
             url = "https://iptv-org.github.io/iptv/categories/documentary.m3u"
+        ),
+        FreePlaylistPreset(
+            title = "🎭 Развлечения и шоу (Международные • iptv-org)",
+            subtitle = "Развлекательные каналы со всего мира",
+            region = "Жанры / Развлечения / Entertainment",
+            url = "https://iptv-org.github.io/iptv/categories/entertainment.m3u"
+        ),
+        FreePlaylistPreset(
+            title = "😂 Комедия и юмор (iptv-org)",
+            subtitle = "Комедийные и юмористические каналы",
+            region = "Жанры / Комедия / Comedy",
+            url = "https://iptv-org.github.io/iptv/categories/comedy.m3u"
+        ),
+        FreePlaylistPreset(
+            title = "🎨 Анимация и мультфильмы (Мир • iptv-org)",
+            subtitle = "Анимационные и аниме-каналы",
+            region = "Жанры / Мультфильмы / Анимация / Animation",
+            url = "https://iptv-org.github.io/iptv/categories/animation.m3u"
+        ),
+        FreePlaylistPreset(
+            title = "🎞 Классика кино и ретро-ТВ (iptv-org)",
+            subtitle = "Классические фильмы и ретро-передачи",
+            region = "Жанры / Классика / Ретро / Classic",
+            url = "https://iptv-org.github.io/iptv/categories/classic.m3u"
+        ),
+        FreePlaylistPreset(
+            title = "🚗 Авто и автоспорт (iptv-org)",
+            subtitle = "Автомобильные каналы и гонки",
+            region = "Жанры / Авто / Auto",
+            url = "https://iptv-org.github.io/iptv/categories/auto.m3u"
+        ),
+        FreePlaylistPreset(
+            title = "✈ Путешествия и природа (iptv-org)",
+            subtitle = "Каналы о путешествиях, туризме и природе",
+            region = "Жанры / Путешествия / Travel",
+            url = "https://iptv-org.github.io/iptv/categories/travel.m3u"
+        ),
+        FreePlaylistPreset(
+            title = "🌍 Весь мир по странам (iptv-org • index.country.m3u)",
+            subtitle = "Полный международный плейлист, сгруппированный по странам",
+            region = "Мир / Страны / Зарубежные",
+            url = "https://iptv-org.github.io/iptv/index.country.m3u"
+        ),
+        FreePlaylistPreset(
+            title = "🌍 Весь мир по жанрам (iptv-org • index.category.m3u)",
+            subtitle = "Полный международный плейлист, сгруппированный по категориям",
+            region = "Мир / Жанры / Категории",
+            url = "https://iptv-org.github.io/iptv/index.category.m3u"
         ),
         FreePlaylistPreset(
             title = "🇧🇾 Беларусь — открытые каналы",

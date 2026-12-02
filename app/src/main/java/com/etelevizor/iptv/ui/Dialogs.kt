@@ -149,46 +149,48 @@ object Dialogs {
         parseRow.addView(btnScanUrl)
         root.addView(parseRow)
 
-        // Quick scan buttons row
+        // Quick scan buttons row 1
         val quickScanRow = LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
-            setPadding(0, (6 * dp).toInt(), 0, (6 * dp).toInt())
+            setPadding(0, (6 * dp).toInt(), 0, (4 * dp).toInt())
         }
-        val btnScanM3uSu = AppCompatButton(context).apply {
-            text = "🔍 m3u.su"
-            isAllCaps = false
-            textSize = 12f
-            setBackgroundResource(R.drawable.bg_focus_button)
-            setTextColor(context.getColor(R.color.accent_cyan))
-            setPadding((10 * dp).toInt(), (6 * dp).toInt(), (10 * dp).toInt(), (6 * dp).toInt())
-            val lp = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
-            lp.marginEnd = (6 * dp).toInt()
-            layoutParams = lp
-        }
-        val btnScanSlava = AppCompatButton(context).apply {
-            text = "🔍 slava-67/TV"
-            isAllCaps = false
-            textSize = 12f
-            setBackgroundResource(R.drawable.bg_focus_button)
-            setTextColor(context.getColor(R.color.accent_cyan))
-            setPadding((10 * dp).toInt(), (6 * dp).toInt(), (10 * dp).toInt(), (6 * dp).toInt())
-            val lp = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
-            lp.marginEnd = (6 * dp).toInt()
-            layoutParams = lp
-        }
-        val btnScanAll = AppCompatButton(context).apply {
-            text = "🌐 Все источники"
-            isAllCaps = false
-            textSize = 12f
-            setBackgroundResource(R.drawable.bg_focus_button)
-            setTextColor(context.getColor(R.color.accent_amber))
-            setPadding((10 * dp).toInt(), (6 * dp).toInt(), (10 * dp).toInt(), (6 * dp).toInt())
-            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
-        }
+        fun makeQuickBtn(label: String, colorRes: Int, addMargin: Boolean): AppCompatButton =
+            AppCompatButton(context).apply {
+                text = label
+                isAllCaps = false
+                textSize = 11.5f
+                setBackgroundResource(R.drawable.bg_focus_button)
+                setTextColor(context.getColor(colorRes))
+                setPadding((8 * dp).toInt(), (6 * dp).toInt(), (8 * dp).toInt(), (6 * dp).toInt())
+                val lp = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+                if (addMargin) lp.marginEnd = (5 * dp).toInt()
+                layoutParams = lp
+            }
+
+        val btnScanM3uSu = makeQuickBtn("🔍 m3u.su", R.color.accent_cyan, true)
+        val btnScanSlava = makeQuickBtn("🔍 slava-67", R.color.accent_cyan, true)
+        val btnScanDimon = makeQuickBtn("🔍 Dimonovich", R.color.accent_cyan, true)
+        val btnScanNgrch = makeQuickBtn("🔍 NGRCH", R.color.accent_cyan, false)
         quickScanRow.addView(btnScanM3uSu)
         quickScanRow.addView(btnScanSlava)
-        quickScanRow.addView(btnScanAll)
+        quickScanRow.addView(btnScanDimon)
+        quickScanRow.addView(btnScanNgrch)
         root.addView(quickScanRow)
+
+        // Quick scan buttons row 2
+        val quickScanRow2 = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            setPadding(0, (2 * dp).toInt(), 0, (6 * dp).toInt())
+        }
+        val btnScanFreeTv = makeQuickBtn("🌍 Free-TV", R.color.accent_emerald, true)
+        val btnScanRomaxa = makeQuickBtn("✅ Romaxa55", R.color.accent_emerald, true)
+        val btnScanIptvUa = makeQuickBtn("🔍 iptv.org.ua", R.color.accent_emerald, true)
+        val btnScanAll = makeQuickBtn("🌐 Все сразу", R.color.accent_amber, false)
+        quickScanRow2.addView(btnScanFreeTv)
+        quickScanRow2.addView(btnScanRomaxa)
+        quickScanRow2.addView(btnScanIptvUa)
+        quickScanRow2.addView(btnScanAll)
+        root.addView(quickScanRow2)
 
         val scanProgress = ProgressBar(context).apply {
             visibility = android.view.View.GONE
@@ -341,8 +343,28 @@ object Dialogs {
             etParseUrl.setText("https://github.com/slava-67/TV/tree/IPTV")
             runScan({ scanner.scanGitHubRepo("slava-67", "TV", "IPTV").getOrThrow() }, "slava-67/TV")
         }
+        btnScanDimon.setOnClickListener {
+            etParseUrl.setText("https://github.com/Dimonovich/TV")
+            runScan({ scanner.scanDimonovich().getOrThrow() }, "Dimonovich/TV")
+        }
+        btnScanNgrch.setOnClickListener {
+            etParseUrl.setText("https://github.com/ngrch/iptv")
+            runScan({ scanner.scanNgrch().getOrThrow() }, "ngrch/iptv")
+        }
+        btnScanFreeTv.setOnClickListener {
+            etParseUrl.setText("https://github.com/Free-TV/IPTV")
+            runScan({ scanner.scanFreeTv().getOrThrow() }, "Free-TV/IPTV (98 стран)")
+        }
+        btnScanRomaxa.setOnClickListener {
+            etParseUrl.setText("https://github.com/Romaxa55/world_ip_tv")
+            runScan({ scanner.scanRomaxaWorld().getOrThrow() }, "Romaxa55 (проверенные)")
+        }
+        btnScanIptvUa.setOnClickListener {
+            etParseUrl.setText("https://iptv.org.ua/")
+            runScan({ scanner.scanSourceUrl("https://iptv.org.ua/").getOrThrow() }, "iptv.org.ua")
+        }
         btnScanAll.setOnClickListener {
-            runScan({ scanner.scanAllDefaultSources() }, "все источники")
+            runScan({ scanner.scanAllDefaultSources() }, "все 8 источников")
         }
 
         renderList("")

@@ -20,6 +20,8 @@ import androidx.media3.datasource.okhttp.OkHttpDataSource
 import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.mediacodec.MediaCodecSelector
+import androidx.media3.exoplayer.mediacodec.MediaCodecUtil
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
@@ -59,10 +61,13 @@ class DualPlayerEngine(
     private var exoPlayer: ExoPlayer? = null
     private var exoConfiguredUa: String = ""
     private var exoConfiguredReferer: String = ""
+    private var exoConfiguredHwMode: String = ""
     private var libVLC: LibVLC? = null
     private var vlcPlayer: MediaPlayer? = null
 
     var activeEngine: PlayerEngineType = prefs.playerEngine
+        private set
+    var lastStats: StreamStats = StreamStats()
         private set
 
     private var currentUrl: String = ""
@@ -72,9 +77,11 @@ class DualPlayerEngine(
     private var currentSpeed: Float = 1.0f
     private var retryCount: Int = 0
     private var hasTriedFallback: Boolean = false
+    private var hasTriedAudioTrackRescue: Boolean = false
     private var isReleased: Boolean = false
 
     private var retryRunnable: Runnable? = null
+    private var audioWatchdogRunnable: Runnable? = null
 
     fun play(
         url: String,
@@ -89,6 +96,8 @@ class DualPlayerEngine(
         currentReferer = referer
         retryCount = 0
         hasTriedFallback = false
+        hasTriedAudioTrackRescue = false
+        lastStats = StreamStats(engineName = (preferredEngine ?: prefs.playerEngine).label)
 
         val engine = preferredEngine ?: prefs.playerEngine
         if (engine == PlayerEngineType.EXTERNAL) {
@@ -119,8 +128,20 @@ class DualPlayerEngine(
         val pos = getCurrentPositionMs()
         cancelPendingRetry()
         retryCount = 0
+        hasTriedAudioTrackRescue = false
         hasTriedFallback = (engine == PlayerEngineType.LIBVLC)
         startWithEngine(engine, if (isSeekable()) pos else 0L)
+    }
+
+    /** Rebuilds the active engine after changing Audio/Video decoding mode (Photo 2). */
+    fun recreateWithCurrentSettings() {
+        if (currentUrl.isBlank()) return
+        val pos = if (isSeekable()) getCurrentPositionMs() else 0L
+        cancelPendingRetry()
+        stopExoInternal()
+        stopVlcAsync()
+        hasTriedAudioTrackRescue = false
+        startWithEngine(activeEngine, pos)
     }
 
     private fun startWithEngine(engine: PlayerEngineType, resumeMs: Long) {
@@ -151,14 +172,21 @@ class DualPlayerEngine(
         vlcVideoLayout.visibility = View.GONE
         exoPlayerView.visibility = View.VISIBLE
 
+        val hwMode = prefs.hwAcceleration
         val canReuse = exoPlayer != null &&
             exoConfiguredUa == currentUserAgent &&
-            exoConfiguredReferer == currentReferer
+            exoConfiguredReferer == currentReferer &&
+            exoConfiguredHwMode == hwMode
 
         val player: ExoPlayer = if (canReuse) {
             exoPlayer!!.also {
                 it.stop()
                 it.clearMediaItems()
+                // Reset any per-channel manual audio/text track overrides from previous channel
+                it.trackSelectionParameters = it.trackSelectionParameters.buildUpon()
+                    .clearOverridesOfType(C.TRACK_TYPE_AUDIO)
+                    .clearOverridesOfType(C.TRACK_TYPE_TEXT)
+                    .build()
             }
         } else {
             stopExoInternal()
@@ -191,12 +219,27 @@ class DualPlayerEngine(
 
             val renderersFactory = DefaultRenderersFactory(context).apply {
                 setEnableDecoderFallback(true)
-                val extMode = if (prefs.hwAcceleration == "software") {
-                    DefaultRenderersFactory.EXTENSION_RENDERER_MODE_PREFER
-                } else {
-                    DefaultRenderersFactory.EXTENSION_RENDERER_MODE_ON
+                // With Jellyfin media3-ffmpeg-decoder bundled, EXTENSION_RENDERER_MODE_PREFER uses FFmpeg
+                // for audio (AC3, E-AC3, DTS, MP2, AAC...) while keeping fast HW MediaCodec for video!
+                val extMode = when (hwMode) {
+                    "prefer_hw", "full", "decoding" -> DefaultRenderersFactory.EXTENSION_RENDERER_MODE_ON
+                    else -> DefaultRenderersFactory.EXTENSION_RENDERER_MODE_PREFER
                 }
                 setExtensionRendererMode(extMode)
+
+                // In "only_sw" / "software" mode, prefer software MediaCodec decoders for video as well
+                if (hwMode == "only_sw" || hwMode == "software") {
+                    setMediaCodecSelector(MediaCodecSelector { mimeType, requiresSecureDecoder, requiresTunnelingDecoder ->
+                        val all = MediaCodecUtil.getDecoderInfos(mimeType, requiresSecureDecoder, requiresTunnelingDecoder)
+                        val sw = all.filter { it.softwareOnly }
+                        if (sw.isNotEmpty()) sw else all
+                    })
+                } else if (hwMode == "prefer_sw") {
+                    setMediaCodecSelector(MediaCodecSelector { mimeType, requiresSecureDecoder, requiresTunnelingDecoder ->
+                        val all = MediaCodecUtil.getDecoderInfos(mimeType, requiresSecureDecoder, requiresTunnelingDecoder)
+                        all.sortedByDescending { it.softwareOnly }
+                    })
+                }
             }
 
             val created = ExoPlayer.Builder(context, renderersFactory)
@@ -232,6 +275,7 @@ class DualPlayerEngine(
                             retryCount = 0
                             listener.onBuffering(false)
                             emitExoStats(created)
+                            scheduleAudioHealthCheck(created)
                         }
                         Player.STATE_ENDED -> {
                             listener.onBuffering(false)
@@ -250,7 +294,10 @@ class DualPlayerEngine(
                 }
 
                 override fun onTracksChanged(tracks: Tracks) {
-                    if (!isReleased && exoPlayer === created) emitExoStats(created)
+                    if (!isReleased && exoPlayer === created) {
+                        emitExoStats(created)
+                        scheduleAudioHealthCheck(created)
+                    }
                 }
 
                 override fun onPlayerError(error: PlaybackException) {
@@ -263,6 +310,7 @@ class DualPlayerEngine(
             exoPlayer = created
             exoConfiguredUa = currentUserAgent
             exoConfiguredReferer = currentReferer
+            exoConfiguredHwMode = hwMode
             exoPlayerView.player = created
             created
         }
@@ -281,17 +329,109 @@ class DualPlayerEngine(
         }
     }
 
+    /**
+     * Automatic Silent-Stream Protection:
+     * If a channel has audio tracks in the container, checks whether ExoPlayer actually decoded one.
+     * 1) If an alternate supported audio track exists (e.g. Stereo AAC alongside unsupported 5.1 AC3), switches to it.
+     * 2) If NO audio track is decoded by ExoPlayer after 1.5s, seamlessly switches the stream to LibVLC!
+     */
+    private fun scheduleAudioHealthCheck(player: ExoPlayer) {
+        if (!prefs.autoAudioRecovery || isReleased || activeEngine != PlayerEngineType.EXOPLAYER) return
+        audioWatchdogRunnable?.let { mainHandler.removeCallbacks(it) }
+        val r = Runnable {
+            if (isReleased || exoPlayer !== player || activeEngine != PlayerEngineType.EXOPLAYER) return@Runnable
+            if (player.playbackState != Player.STATE_READY) return@Runnable
+
+            val groups = player.currentTracks.groups
+            var totalAudioTracks = 0
+            var hasSelectedSupportedAudio = false
+            var bestFallbackGroup = -1
+            var bestFallbackTrack = -1
+            var bestFallbackScore = -1
+
+            for (gIdx in 0 until groups.size) {
+                val g = groups[gIdx]
+                if (g.type != C.TRACK_TYPE_AUDIO) continue
+                for (tIdx in 0 until g.length) {
+                    totalAudioTracks++
+                    val supported = g.isTrackSupported(tIdx)
+                    if (g.isTrackSelected(tIdx) && supported) {
+                        hasSelectedSupportedAudio = true
+                    }
+                    if (supported) {
+                        val fmt = g.getTrackFormat(tIdx)
+                        var score = 10
+                        val lang = fmt.language.orEmpty().lowercase()
+                        if (lang.startsWith("ru")) score += 50
+                        if (fmt.channelCount == 2) score += 20 // Stereo is most compatible on TV boxes
+                        if (score > bestFallbackScore) {
+                            bestFallbackScore = score
+                            bestFallbackGroup = gIdx
+                            bestFallbackTrack = tIdx
+                        }
+                    }
+                }
+            }
+
+            if (totalAudioTracks == 0) return@Runnable
+
+            // Case 1: Stream has a supported audio track (e.g. Stereo) that wasn't auto-selected -> select it!
+            if ((!hasSelectedSupportedAudio || player.audioFormat == null) &&
+                bestFallbackGroup >= 0 && !hasTriedAudioTrackRescue
+            ) {
+                hasTriedAudioTrackRescue = true
+                val g = groups[bestFallbackGroup]
+                player.trackSelectionParameters = player.trackSelectionParameters.buildUpon()
+                    .setTrackTypeDisabled(C.TRACK_TYPE_AUDIO, false)
+                    .setOverrideForType(TrackSelectionOverride(g.mediaTrackGroup, bestFallbackTrack))
+                    .build()
+                scheduleAudioHealthCheck(player)
+                return@Runnable
+            }
+
+            // Case 2: Stream has audio tracks, but ExoPlayer STILL has no decoded audio -> auto-fallback to LibVLC!
+            if (player.audioFormat == null && prefs.autoFallbackToLibVlc && !hasTriedFallback) {
+                hasTriedFallback = true
+                val pos = if (isSeekable()) getCurrentPositionMs() else 0L
+                listener.onError("Автоподбор аудиокодека → LibVLC", willRetry = true, switchedToLibVlc = true)
+                startWithEngine(PlayerEngineType.LIBVLC, pos)
+            }
+        }
+        audioWatchdogRunnable = r
+        mainHandler.postDelayed(r, 1500L)
+    }
+
     private fun emitExoStats(player: ExoPlayer) {
         val vf = player.videoFormat
         val af = player.audioFormat
+        var vCount = 0
+        var aCount = 0
+        var sCount = 0
+        for (g in player.currentTracks.groups) {
+            when (g.type) {
+                C.TRACK_TYPE_VIDEO -> vCount += g.length
+                C.TRACK_TYPE_AUDIO -> aCount += g.length
+                C.TRACK_TYPE_TEXT -> sCount += g.length
+            }
+        }
+        val audioSummary = if (af != null) {
+            formatAudioFormatSummary(af.language, af.channelCount, af.bitrate, af.sampleMimeType ?: af.codecs.orEmpty())
+        } else ""
+
         val stats = StreamStats(
             width = vf?.width ?: player.videoSize.width,
             height = vf?.height ?: player.videoSize.height,
             videoCodec = simplifyCodec(vf?.sampleMimeType ?: vf?.codecs.orEmpty()),
             audioCodec = simplifyCodec(af?.sampleMimeType ?: af?.codecs.orEmpty()),
             fps = vf?.frameRate?.takeIf { it > 0f } ?: 0f,
-            engineName = "ExoPlayer"
+            engineName = "ExoPlayer",
+            videoBitrateBps = vf?.bitrate?.takeIf { it > 0 } ?: 0,
+            audioSummary = audioSummary,
+            videoTrackCount = vCount,
+            audioTrackCount = aCount,
+            subtitleTrackCount = sCount
         )
+        lastStats = stats
         listener.onStreamStats(stats)
     }
 
@@ -314,7 +454,7 @@ class DualPlayerEngine(
         if (prefs.audioPassthrough) {
             args.add("--audio-resampler=soxr")
         }
-        if (prefs.hwAcceleration == "software") {
+        if (prefs.hwAcceleration == "software" || prefs.hwAcceleration == "only_sw") {
             args.add("--avcodec-hw=none")
         }
 
@@ -358,8 +498,8 @@ class DualPlayerEngine(
 
             val media = Media(vlc, Uri.parse(currentUrl)).apply {
                 when (prefs.hwAcceleration) {
-                    "software" -> setHWDecoderEnabled(false, false)
-                    "decoding" -> setHWDecoderEnabled(true, false)
+                    "software", "only_sw" -> setHWDecoderEnabled(false, false)
+                    "prefer_sw", "decoding" -> setHWDecoderEnabled(true, false)
                     else -> setHWDecoderEnabled(true, true)
                 }
                 addOption(":network-caching=${prefs.networkBufferMs.coerceIn(500, 12000)}")
@@ -386,16 +526,25 @@ class DualPlayerEngine(
 
     private fun emitVlcStats(mp: MediaPlayer) {
         val vTrack = mp.currentVideoTrack
+        val aTracks = mp.audioTracks?.filter { it.id != -1 }.orEmpty()
+        val sTracks = mp.spuTracks?.filter { it.id != -1 }.orEmpty()
+        val curAudio = aTracks.firstOrNull { it.id == mp.audioTrack }?.name.orEmpty()
         val stats = StreamStats(
             width = vTrack?.width ?: 0,
             height = vTrack?.height ?: 0,
             videoCodec = vTrack?.codec.orEmpty().uppercase(),
-            audioCodec = "",
+            audioCodec = if (curAudio.isNotBlank()) "LibVLC" else "",
             fps = if (vTrack != null && vTrack.frameRateDen > 0) {
                 vTrack.frameRateNum.toFloat() / vTrack.frameRateDen.toFloat()
             } else 0f,
-            engineName = "LibVLC"
+            engineName = "LibVLC",
+            videoBitrateBps = vTrack?.bitrate?.takeIf { it > 0 } ?: 0,
+            audioSummary = curAudio.ifBlank { "LibVLC Аудио" },
+            videoTrackCount = mp.videoTracks?.count { it.id != -1 } ?: if (vTrack != null) 1 else 0,
+            audioTrackCount = aTracks.size,
+            subtitleTrackCount = sTracks.size
         )
+        lastStats = stats
         listener.onStreamStats(stats)
     }
 
@@ -436,6 +585,8 @@ class DualPlayerEngine(
     private fun cancelPendingRetry() {
         retryRunnable?.let { mainHandler.removeCallbacks(it) }
         retryRunnable = null
+        audioWatchdogRunnable?.let { mainHandler.removeCallbacks(it) }
+        audioWatchdogRunnable = null
     }
 
     // ==================== PLAYBACK CONTROLS ====================
@@ -582,21 +733,45 @@ class DualPlayerEngine(
             PlayerEngineType.EXOPLAYER -> {
                 val p = exoPlayer ?: return emptyList()
                 val disabled = p.trackSelectionParameters.disabledTrackTypes.contains(C.TRACK_TYPE_TEXT)
-                list.add(TrackOption(id = "off", label = "Отключить субтитры", isSelected = disabled, groupIndex = -1, trackIndex = -1))
-                list.addAll(getExoTracks(C.TRACK_TYPE_TEXT))
+                val exoSubs = getExoTracks(C.TRACK_TYPE_TEXT)
+                val anySelected = !disabled && exoSubs.any { it.isSelected }
+                list.add(
+                    TrackOption(
+                        id = "off",
+                        label = "Выключить",
+                        isSelected = disabled || !anySelected,
+                        groupIndex = -1,
+                        trackIndex = -1
+                    )
+                )
+                list.add(
+                    TrackOption(
+                        id = "cc_auto",
+                        label = "Закрытые титры (если доступны)",
+                        isSelected = !disabled && exoSubs.isEmpty(),
+                        groupIndex = -1,
+                        trackIndex = -1
+                    )
+                )
+                list.addAll(exoSubs)
             }
             PlayerEngineType.LIBVLC -> {
                 val mp = vlcPlayer ?: return emptyList()
                 val current = mp.spuTrack
-                mp.spuTracks?.forEach { t ->
-                    list.add(
-                        TrackOption(
-                            id = "vlc_s_${t.id}",
-                            label = if (t.id == -1) "Отключить субтитры" else (t.name ?: "Субтитры ${t.id}"),
-                            isSelected = t.id == current,
-                            vlcTrackId = t.id
+                val raw = mp.spuTracks
+                if (raw.isNullOrEmpty()) {
+                    list.add(TrackOption(id = "vlc_s_-1", label = "Выключить", isSelected = true, vlcTrackId = -1))
+                } else {
+                    raw.forEach { t ->
+                        list.add(
+                            TrackOption(
+                                id = "vlc_s_${t.id}",
+                                label = if (t.id == -1) "Выключить" else (t.name ?: "Субтитры ${t.id}"),
+                                isSelected = t.id == current,
+                                vlcTrackId = t.id
+                            )
                         )
-                    )
+                    }
                 }
             }
             PlayerEngineType.EXTERNAL -> Unit
@@ -611,6 +786,12 @@ class DualPlayerEngine(
                 if (option.id == "off") {
                     p.trackSelectionParameters = p.trackSelectionParameters.buildUpon()
                         .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true)
+                        .clearOverridesOfType(C.TRACK_TYPE_TEXT)
+                        .build()
+                } else if (option.id == "cc_auto") {
+                    p.trackSelectionParameters = p.trackSelectionParameters.buildUpon()
+                        .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false)
+                        .clearOverridesOfType(C.TRACK_TYPE_TEXT)
                         .build()
                 } else {
                     p.trackSelectionParameters = p.trackSelectionParameters.buildUpon()
@@ -634,16 +815,23 @@ class DualPlayerEngine(
             for (tIdx in 0 until group.length) {
                 val fmt = group.getTrackFormat(tIdx)
                 val lang = fmt.language.orEmpty()
-                val labelParts = mutableListOf<String>()
-                if (!fmt.label.isNullOrBlank()) labelParts.add(fmt.label!!)
-                if (lang.isNotBlank()) labelParts.add(lang.uppercase())
-                if (trackType == C.TRACK_TYPE_AUDIO && fmt.channelCount > 0) {
-                    labelParts.add("${fmt.channelCount}ch")
+                val label = if (trackType == C.TRACK_TYPE_AUDIO) {
+                    formatAudioFormatSummary(
+                        lang = lang,
+                        channels = fmt.channelCount,
+                        bitrateBps = fmt.bitrate,
+                        mime = fmt.sampleMimeType ?: fmt.codecs.orEmpty(),
+                        customLabel = fmt.label
+                    ).ifBlank { "Аудиодорожка ${result.size + 1}" }
+                } else {
+                    val parts = mutableListOf<String>()
+                    val langNice = formatLanguageName(lang)
+                    if (langNice.isNotBlank()) parts.add(langNice)
+                    if (!fmt.label.isNullOrBlank() && !fmt.label.equals(langNice, ignoreCase = true)) {
+                        parts.add(fmt.label!!)
+                    }
+                    parts.distinct().joinToString(" • ").ifBlank { "Субтитры ${result.size + 1}" }
                 }
-                val codec = simplifyCodec(fmt.sampleMimeType ?: "")
-                if (codec.isNotBlank()) labelParts.add(codec)
-                val label = labelParts.distinct().joinToString(" • ")
-                    .ifBlank { "Дорожка ${result.size + 1}" }
 
                 result.add(
                     TrackOption(
@@ -658,6 +846,64 @@ class DualPlayerEngine(
             }
         }
         return result
+    }
+
+    private fun formatAudioFormatSummary(
+        lang: String?,
+        channels: Int,
+        bitrateBps: Int,
+        mime: String,
+        customLabel: String? = null
+    ): String {
+        val parts = mutableListOf<String>()
+        val langName = formatLanguageName(lang.orEmpty())
+        if (langName.isNotBlank()) {
+            parts.add(langName)
+        } else if (!customLabel.isNullOrBlank()) {
+            parts.add(customLabel)
+        }
+        val chLabel = when {
+            channels >= 8 -> "Объёмный звук 7.1"
+            channels >= 6 -> "Система объёмного звука 5.1"
+            channels == 2 -> "Стерео"
+            channels == 1 -> "Моно"
+            channels > 0 -> "${channels}ch"
+            else -> ""
+        }
+        if (chLabel.isNotBlank()) parts.add(chLabel)
+        if (bitrateBps > 0) {
+            val mbps = bitrateBps / 1_000_000.0
+            if (mbps >= 0.1) {
+                parts.add(String.format("%.2f Мбит/сек", mbps))
+            } else {
+                parts.add("${bitrateBps / 1000} Кбит/сек")
+            }
+        }
+        val codec = simplifyCodec(mime)
+        val mainStr = parts.joinToString(", ")
+        return if (codec.isNotBlank() && mainStr.isNotBlank()) "$mainStr ($codec)" else (mainStr.ifBlank { codec })
+    }
+
+    private fun formatLanguageName(code: String): String {
+        return when (code.trim().lowercase()) {
+            "ru", "rus" -> "Русский"
+            "en", "eng" -> "Английский"
+            "uk", "ukr" -> "Украинский"
+            "be", "bel" -> "Белорусский"
+            "kk", "kaz" -> "Казахский"
+            "de", "deu", "ger" -> "Немецкий"
+            "fr", "fra", "fre" -> "Французский"
+            "es", "spa" -> "Испанский"
+            "it", "ita" -> "Итальянский"
+            "tr", "tur" -> "Турецкий"
+            "pl", "pol" -> "Польский"
+            "pt", "por" -> "Португальский"
+            "ja", "jpn" -> "Японский"
+            "ko", "kor" -> "Корейский"
+            "zh", "zho", "chi" -> "Китайский"
+            "und", "" -> ""
+            else -> code.uppercase()
+        }
     }
 
     private fun selectExoTrack(trackType: Int, option: TrackOption) {
@@ -707,6 +953,7 @@ class DualPlayerEngine(
         exoPlayer = null
         exoConfiguredUa = ""
         exoConfiguredReferer = ""
+        exoConfiguredHwMode = ""
     }
 
     /**
